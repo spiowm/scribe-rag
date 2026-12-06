@@ -6,6 +6,7 @@ from llama_index.core.node_parser import SentenceSplitter
 from llama_index.core.schema import TextNode
 from llama_index.core.utils import get_tokenizer
 
+from src.ingestion.doc_tabs import TAB_RE, TAB_SEP
 from src.ingestion.schemas import ChunkMetadata
 from src.text import APOSTROPHES
 
@@ -42,10 +43,10 @@ SECTION_RE = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 # Службові підзаголовки: межа розділу, але не назва — під «### Q&A» назвою
-# лишається «Вибори VP4DS».
+# лишається «Вибори VP4DS». Заголовок вкладки теж: її назва вже в `section`.
 GENERIC_RE = re.compile(
     r"^(q\s*\\?&\s*a|q/a|голосування|промова|відгук ревкому|звітність (\S+ )?затвердж|"
-    r"результат|раунд|кінець|початок)",
+    r"результат|раунд|кінець|початок|вкладка «)",
     re.IGNORECASE,
 )
 TIME_RE = re.compile(r"^\d{1,2}[:.]\d{2}\s*[-—–]\s*")
@@ -81,6 +82,22 @@ def section_heads(text: str) -> list[tuple[int, str | None]]:
             stack.append((level, title[:80]))
         out.append((m.start(), " › ".join(t for _, t in stack) or None))
     return out
+
+
+def split_tabs(text: str) -> list[tuple[str | None, str]]:
+    """[(назва вкладки, її текст разом із заголовком)] Google Doc з вкладками.
+
+    Документ без вкладок — один шматок без назви, тож його нарізка не
+    змінюється. Порожня вкладка (лише заголовок) фрагмента не дає.
+    """
+    heads = list(TAB_RE.finditer(text))
+    if not heads:
+        return [(None, text)]
+    parts: list[tuple[str | None, str]] = [(None, text[: heads[0].start()])]
+    for i, m in enumerate(heads):
+        end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
+        parts.append((m.group(1), text[m.start() : end]))
+    return [(tab, part) for tab, part in parts if TAB_RE.sub("", part).strip()]
 
 
 def question_starts(text: str) -> set[int]:
@@ -135,10 +152,15 @@ class Chunker:
         # чанків відносно тих самих документів у наявному індексі.
         fields = metadata.model_dump()
         scope = fields.pop("scope")
-        if metadata.path.startswith(MINUTES):
-            nodes = self._minutes(text, fields)
-        else:
-            nodes = self._split(text, fields)
+        # Кожна вкладка ріжеться окремо й несе свою назву в `section`: так
+        # фрагмент не змішує дві вкладки, і назва вкладки є в кожному векторі.
+        nodes: list[TextNode] = []
+        for tab, part in split_tabs(text):
+            tab_fields = {**fields, "section": tab} if tab else fields
+            if metadata.path.startswith(MINUTES):
+                nodes += self._minutes(part, tab_fields)
+            else:
+                nodes += self._split(part, tab_fields)
         for node in nodes:
             node.metadata["scope"] = scope
             node.excluded_embed_metadata_keys.append("scope")
@@ -169,12 +191,15 @@ class Chunker:
         """
         heads = section_heads(text)
         questions = question_starts(text)
+        tab = fields.get("section")  # назва вкладки, якщо мінетси з вкладками
         nodes: list[TextNode] = []
         for i, (start, section) in enumerate(heads):
             end = heads[i + 1][0] if i + 1 < len(heads) else len(text)
-            if not text[start:end].strip():
+            # рядок заголовка вкладки сам по собі — не фрагмент
+            if not TAB_RE.sub("", text[start:end]).strip():
                 continue
-            meta = {**fields, "section": section} if section else fields
+            name = TAB_SEP.join(s for s in (tab, section) if s)
+            meta = {**fields, "section": name} if name else fields
             # той самий рядок метаданих, який SentenceSplitter віднімає від бюджету
             budget = self.parser.chunk_size - ntok(
                 self.parser._get_metadata_str(Document(text="", metadata=meta))

@@ -1,9 +1,13 @@
-"""Google Doc з вкладками: назва вкладки доходить до тексту."""
+"""Google Doc з вкладками: назва вкладки доходить до тексту й до кожного фрагмента."""
 
 import asyncio
 
+from llama_index.core.schema import MetadataMode
+
+from src.ingestion.chunker import Chunker, split_tabs
 from src.ingestion.doc_tabs import tab_count, tabs_markdown
 from src.ingestion.readers import GDOC, READERS, TAB_FIELDS
+from src.ingestion.schemas import ChunkMetadata
 
 
 def run(text: str, **style) -> dict:
@@ -159,3 +163,49 @@ def test_reader_exports_single_tab_doc_as_before():
     blob = asyncio.run(READERS[GDOC].fetch(drive, "f"))  # pyright: ignore[reportArgumentType]
     assert drive.asked == [("document", TAB_FIELDS), ("export", "text/markdown")]
     assert blob == "# Звіт\nтекст".encode()
+
+
+def meta(path: str) -> ChunkMetadata:
+    return ChunkMetadata(
+        source="gdrive",
+        source_id="doc",
+        title="1. Координатори 24.06.2026",
+        url="https://example.com",
+        last_edited="2026-06-26T07:54:59Z",
+        path=path,
+        scope="drive",
+    )
+
+
+FILLER = "Зроблено ще одну річ для осередку, щоб вкладка вийшла довгою. "
+
+
+def test_each_tab_chunked_apart_with_its_title():
+    text = tabs_markdown(DOC) + "\n\n# Вкладка «Alumni»\n\n" + FILLER * 120
+    nodes = Chunker().chunk(text, meta("Boards/24EVER Board/Звітності"))
+    assert [n.metadata["section"] for n in nodes][:2] == ["Grants", "Wiki"]
+    assert {n.metadata["section"] for n in nodes[2:]} == {"Alumni"}
+    assert len(nodes) > 3  # довга вкладка ріжеться далі, і назва в кожному шматку
+    for node in nodes:
+        assert node.text.count("# Вкладка «") <= 1
+        assert f"section: {node.metadata['section']}" in node.get_content(
+            metadata_mode=MetadataMode.EMBED
+        )
+    # порожня дочірня вкладка фрагмента не дає
+    assert "Grants › Архів" not in {n.metadata["section"] for n in nodes}
+
+
+def test_text_without_tabs_is_one_part():
+    assert split_tabs("# Звіт\n\nтекст") == [(None, "# Звіт\n\nтекст")]
+
+
+def test_minutes_section_follows_tab():
+    text = (
+        "# Вкладка «Збори 12.03»\n\n## Звітність VP4PR\n\n**Олена Зразок:** усе зроблено.\n\n"
+        "# Вкладка «Збори 19.03»\n\n## Вибори секретаря\n\n**Петро Приклад:** промова."
+    )
+    nodes = Chunker().chunk(text, meta("Documents/2. Minutes/24. XXIV"))
+    assert [n.metadata["section"] for n in nodes] == [
+        "Збори 12.03 › Звітність VP4PR",
+        "Збори 19.03 › Вибори секретаря",
+    ]
