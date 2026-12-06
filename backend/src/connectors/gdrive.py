@@ -29,6 +29,7 @@ def _retryable(response: httpx.Response) -> bool:
 class GDriveConnector:
     FILES_URL = "https://www.googleapis.com/drive/v3/files"
     DRIVES_URL = "https://www.googleapis.com/drive/v3/drives"
+    DOCS_URL = "https://docs.googleapis.com/v1/documents"
     SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
     FOLDER = "application/vnd.google-apps.folder"
     SHORTCUT = "application/vnd.google-apps.shortcut"
@@ -375,6 +376,24 @@ class GDriveConnector:
             params={"mimeType": mime},
         )
         return response.content
+
+    async def document(self, file_id: str, fields: str | None = None) -> dict:
+        """Google Doc через Docs API, з усіма вкладками (`fields` — лише ці поля).
+
+        Docs API має бути увімкнений у проєкті сервісного акаунта; область
+        drive.readonly його покриває. Пропозиції правок не накладаються на
+        текст: документ такий, яким його бачить читач.
+        """
+        params = {
+            "includeTabsContent": "true",
+            "suggestionsViewMode": "PREVIEW_WITHOUT_SUGGESTIONS",
+        }
+        if fields:
+            params["fields"] = fields
+        response = await self._get_with_retry(
+            f"{self.DOCS_URL}/{file_id}", params=params
+        )
+        return response.json()
 
     async def close(self) -> None:
         await self._client.aclose()

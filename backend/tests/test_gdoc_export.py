@@ -20,6 +20,9 @@ class FakeDrive:
     def __init__(self, reason: str):
         self.reason, self.asked = reason, []
 
+    async def document(self, file_id, fields=None):
+        return {"tabs": [{"tabProperties": {"title": "Вкладка 1"}}]}
+
     async def export(self, file_id, mime):
         self.asked.append(mime)
         if mime == "text/markdown":
