@@ -60,6 +60,7 @@ DOC = {
                 para(run("\n")),
                 para(run("Кроки:\vспершу EPAM\n")),
                 para(run("Написати SoftServe\n"), bullet={"listId": "kix.num"}),
+                para(run("Звʼязатися з ГУРТ\n"), bullet={"listId": "kix.num"}),
                 para(
                     run("Відповідальна "),
                     {
@@ -114,6 +115,7 @@ EXPECTED = """# Вкладка «Grants»
 Кроки:
 спершу EPAM
 1. Написати SoftServe
+2. Звʼязатися з ГУРТ
 Відповідальна Віка, дедлайн 24 черв. 2026
 
 # Вкладка «Grants › Архів»

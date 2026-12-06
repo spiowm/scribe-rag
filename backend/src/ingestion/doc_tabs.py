@@ -54,29 +54,40 @@ def _inline(el: dict) -> str:
     return ""  # картинки, виноски, розриви сторінок тексту не мають
 
 
-def _paragraph(p: dict, lists: dict) -> str:
+def _bullet(bullet: dict, lists: dict, counters: dict) -> str:
+    """Маркер пункту: «- » або номер, як у документі («3. »), з відступом рівня."""
+    list_id, depth = bullet.get("listId", ""), bullet.get("nestingLevel", 0)
+    props = lists.get(list_id, {}).get("listProperties", {})
+    levels = props.get("nestingLevels", [])
+    level = levels[depth] if depth < len(levels) else {}
+    # пункт вищого рівня починає нумерацію глибших заново
+    for key in [k for k in counters if k[0] == list_id and k[1] > depth]:
+        del counters[key]
+    n = counters.get((list_id, depth), level.get("startNumber", 1) - 1) + 1
+    counters[(list_id, depth)] = n
+    mark = "- " if level.get("glyphType", "") in UNNUMBERED else f"{n}. "
+    return "  " * depth + mark
+
+
+def _paragraph(p: dict, lists: dict, counters: dict) -> str:
     text = "".join(_inline(el) for el in p.get("elements", []))
     # \v — перенос рядка всередині абзацу (Shift+Enter)
     text = text.replace("\v", "\n").strip()
+    # номер рахується й для порожнього пункту: так нумерує сам документ
+    mark = _bullet(p["bullet"], lists, counters) if "bullet" in p else ""
     if not text:
         return ""
     style = p.get("paragraphStyle", {}).get("namedStyleType", "")
     if level := HEADINGS.get(style):
         return "#" * level + " " + text
-    if bullet := p.get("bullet"):
-        depth = bullet.get("nestingLevel", 0)
-        props = lists.get(bullet.get("listId", ""), {}).get("listProperties", {})
-        levels = props.get("nestingLevels", [])
-        glyph = levels[depth].get("glyphType", "") if depth < len(levels) else ""
-        return "  " * depth + ("- " if glyph in UNNUMBERED else "1. ") + text
-    return text
+    return mark + text
 
 
-def _table(table: dict, lists: dict) -> str:
+def _table(table: dict, lists: dict, counters: dict) -> str:
     rows = []
     for row in table.get("tableRows", []):
         cells = [
-            " ".join(b for b in _blocks(c.get("content", []), lists) if b)
+            " ".join(b for b in _blocks(c.get("content", []), lists, counters) if b)
             .replace("\n", " ")
             .replace("|", "\\|")
             for c in row.get("tableCells", [])
@@ -87,20 +98,21 @@ def _table(table: dict, lists: dict) -> str:
     return "\n".join(rows)
 
 
-def _blocks(content: list[dict], lists: dict) -> list[str]:
+def _blocks(content: list[dict], lists: dict, counters: dict) -> list[str]:
+    """Рядки markdown; `counters` — поточні номери пунктів {(список, рівень): n}."""
     out = []
     for el in content:
         if "paragraph" in el:
-            out.append(_paragraph(el["paragraph"], lists))
+            out.append(_paragraph(el["paragraph"], lists, counters))
         elif "table" in el:
-            out += ["", _table(el["table"], lists), ""]
+            out += ["", _table(el["table"], lists, counters), ""]
         # tableOfContents лише повторює заголовки, sectionBreak тексту не має
     return out
 
 
 def _tab_text(tab: dict) -> str:
     doc = tab.get("documentTab") or {}
-    lines = _blocks(doc.get("body", {}).get("content", []), doc.get("lists", {}))
+    lines = _blocks(doc.get("body", {}).get("content", []), doc.get("lists", {}), {})
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
