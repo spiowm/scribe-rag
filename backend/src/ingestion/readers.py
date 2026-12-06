@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import httpx
 
 from src.connectors.gdrive import GDriveConnector
+from src.ingestion.doc_tabs import tab_count, tabs_markdown
 from src.ingestion.extractors import (
     doc_text,
     docx_text,
@@ -34,6 +35,8 @@ XLS = "application/vnd.ms-excel"
 PPT = "application/vnd.ms-powerpoint"
 
 MAX_BYTES = 100 * 1024 * 1024
+# Лише назви вкладок: так кількість вкладок коштує один легкий запит.
+TAB_FIELDS = "tabs(tabProperties/title,childTabs/tabProperties/title)"
 # Менше символів на сторінку — значить текст у картинках, і його читає OCR.
 # Було 400; на 4 дисках 3 335 із 6 278 сторінок під OCR виявились слайдами з
 # уже витягнутим текстом (100–400), а пілот BTW узагалі без OCR дав 18/18 (F13).
@@ -52,12 +55,19 @@ class Reader:
     # на EBEC так губились 17 звітів для компаній по 10–19 МБ, а їхній
     # text/plain — кілька КБ.
     export_fallback: str | None = None
+    # Google Doc: кілька вкладок читаються через Docs API (`doc_tabs`), бо
+    # експорт губить їхні назви. Документ з однією вкладкою — експортом, як був.
+    tabs: bool = False
 
     def blob_mime(self, mime: str) -> str:
         """Тип байтів, які дістануться читачу, — він же йде в OCR."""
         return self.export_as or mime
 
     async def fetch(self, gdrive: GDriveConnector, file_id: str) -> bytes:
+        if self.tabs:
+            meta = await gdrive.document(file_id, fields=TAB_FIELDS)
+            if tab_count(meta.get("tabs", [])) > 1:
+                return tabs_markdown(await gdrive.document(file_id)).encode()
         if not self.export_as:
             return await gdrive.download(file_id)
         try:
@@ -75,7 +85,10 @@ READERS: dict[str, Reader] = {
     PDF: Reader(export_as=None, extract=pdf_text),
     PPTX: Reader(export_as=None, extract=pptx_text),
     GDOC: Reader(
-        export_as="text/markdown", extract=markdown_text, export_fallback="text/plain"
+        export_as="text/markdown",
+        extract=markdown_text,
+        export_fallback="text/plain",
+        tabs=True,
     ),
     # Слайди Google — через PDF: так їх читає той самий pdfium, і OCR отримує PDF.
     GSLIDES: Reader(export_as=PDF, extract=pdf_text),

@@ -108,7 +108,7 @@ Fill in the following values in `.env`. The template provides a local `MCP_PUBLI
 | Internal API | `INTERNAL_API_TOKEN` (shared by the backend and bot) |
 | PostgreSQL | `POSTGRES_PASSWORD` |
 | Notion | `NOTION_TOKEN` |
-| Google Drive | `GOOGLE_DRIVE_CREDENTIALS_JSON` (base64-encoded service-account JSON) |
+| Google Drive | `GOOGLE_DRIVE_CREDENTIALS_JSON` (base64-encoded service-account JSON; its project needs the Drive and Docs APIs enabled) |
 | Gemini | `GEMINI_API_KEY` |
 | Member directory | `MONGO_URI` |
 | Cloudflare R2 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` |

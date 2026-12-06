@@ -4,7 +4,7 @@ The [README](../README.md#setup) lists the variables required by [Compose](../do
 
 ## Source configuration
 
-Set the Drive source IDs and any group mappings through Compose or in the environment of the corresponding host processes. Notion sync uses the pages visible to the integration token and any databases configured for table ingestion. Give the Google service account access to the selected Drive folders.
+Set the Drive source IDs and any group mappings through Compose or in the environment of the corresponding host processes. Notion sync uses the pages visible to the integration token and any databases configured for table ingestion. Give the Google service account access to the selected Drive folders, and enable both the Google Drive API and the Google Docs API in its Cloud project. Drive sync reads Google Docs with several tabs through the Docs API, because the Drive export drops the tab titles.
 
 | Setting | Services | Value |
 | --- | --- | --- |
