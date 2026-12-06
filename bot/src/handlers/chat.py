@@ -39,6 +39,20 @@ def meme_caption(event: dict) -> str:
     return "\n\n".join(part for part in parts if part)
 
 
+async def send_waiting_media(message: types.Message, event: dict) -> None:
+    try:
+        if event["type"] == "sticker":
+            await message.answer_sticker(sticker=event["file_id"])
+        else:
+            await message.answer_photo(
+                photo=event["url"],
+                caption=meme_caption(event),
+                parse_mode="HTML",
+            )
+    except Exception:
+        logger.warning("Медіа під час очікування не надіслано", exc_info=True)
+
+
 @router.message()
 async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
     async with ChatActionSender.typing(chat_id=message.chat.id, bot=bot):
@@ -76,6 +90,7 @@ async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
                 await draft(f"{state} · {int(time.monotonic() - started)} с")
 
         tick = asyncio.create_task(ticker())
+        media_task: asyncio.Task[None] | None = None
         try:
             # Чернетку не малюємо одразу: мем приходить на ~0.7 с, а тикер
             # спить дві секунди перед першим малюнком — так картинка
@@ -86,20 +101,9 @@ async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
                 if event["type"] == "status":
                     state = event["text"]
                     await draft(f"{state} · {int(time.monotonic() - started)} с")
-                elif event["type"] == "meme":
-                    # Окремим повідомленням, а не в чернетці: чернетка вміє
-                    # показувати лише файли, які Телеграм уже має, а новий
-                    # presigned URL для неї — «новий файл» і відхиляється.
-                    try:
-                        await message.answer_photo(
-                            photo=event["url"],
-                            caption=meme_caption(event),
-                            parse_mode="HTML",
-                        )
-                    except Exception:
-                        # Мем це окраса: якщо Телеграм не забрав картинку з R2,
-                        # відповідь однаково мусить доїхати.
-                        logger.warning("мем не надіслався", exc_info=True)
+                elif event["type"] in {"meme", "sticker"} and media_task is None:
+                    # Надсилання медіа не затримує читання подій відповіді.
+                    media_task = asyncio.create_task(send_waiting_media(message, event))
                 elif event["type"] == "reply":
                     reply = event["text"]
                     answer_id = event.get("message_id")
@@ -134,6 +138,8 @@ async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
             return
         finally:
             tick.cancel()
+            if media_task is not None:
+                media_task.cancel()
 
     if not reply:
         await message.reply("Спершу підтверди членство — натисни /start")
