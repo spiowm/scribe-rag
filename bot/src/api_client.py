@@ -9,6 +9,7 @@ from src.schemas import (
     ChatRequest,
     ChatResponse,
     LinkRequest,
+    StickerSearchResponse,
     UserResponse,
 )
 
@@ -134,6 +135,19 @@ class ApiClient:
         data = ChatResponse.model_validate(response.json())
 
         return data.reply
+
+    async def search_stickers(
+        self, telegram_id: int, query: str, offset: int
+    ) -> StickerSearchResponse | None:
+        response = await self._client.post(
+            "/stickers/search",
+            json={"telegram_id": telegram_id, "query": query, "offset": offset},
+            timeout=3.0,
+        )
+        if response.status_code == 403:
+            return None
+        response.raise_for_status()
+        return StickerSearchResponse.model_validate(response.json())
 
     async def login_code(self, telegram_id: int) -> str | None:
         """Код входу для MCP. None — людина ще не підтвердила номер."""

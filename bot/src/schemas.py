@@ -10,6 +10,16 @@ class ChatResponse(BaseModel):
     reply: str
 
 
+class StickerSearchItem(BaseModel):
+    id: str
+    file_id: str
+
+
+class StickerSearchResponse(BaseModel):
+    items: list[StickerSearchItem]
+    next_offset: int | None
+
+
 class LinkRequest(BaseModel):
     telegram_id: int
     telegram_username: str
