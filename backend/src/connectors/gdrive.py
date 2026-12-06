@@ -381,12 +381,14 @@ class GDriveConnector:
         """Google Doc через Docs API, з усіма вкладками (`fields` — лише ці поля).
 
         Docs API має бути увімкнений у проєкті сервісного акаунта; область
-        drive.readonly його покриває. Пропозиції правок не накладаються на
-        текст: документ такий, яким його бачить читач.
+        drive.readonly його покриває. Пропозиції правок прийняті, як в
+        експорті Drive: без них губився запропонований текст (на 138 документах
+        з вкладками — рядки інструкцій і реплік сценарію), і документ з
+        вкладками читався б інакше, ніж без них.
         """
         params = {
             "includeTabsContent": "true",
-            "suggestionsViewMode": "PREVIEW_WITHOUT_SUGGESTIONS",
+            "suggestionsViewMode": "PREVIEW_SUGGESTIONS_ACCEPTED",
         }
         if fields:
             params["fields"] = fields
