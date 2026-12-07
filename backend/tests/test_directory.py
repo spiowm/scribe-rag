@@ -1,6 +1,13 @@
+import asyncio
 import re
 
-from src.connectors.mongo import VP_PATTERNS, roman_latin, telegram_nick, vp_short
+from src.connectors.mongo import (
+    VP_PATTERNS,
+    MongoConnector,
+    roman_latin,
+    telegram_nick,
+    vp_short,
+)
 
 
 def test_nick_forms():
@@ -74,3 +81,27 @@ def test_roman_numerals_with_cyrillic_lookalikes():
     assert roman_latin("і") == "і"
     assert roman_latin("хмс") == "хмс"
     assert roman_latin("board") == "board"
+
+
+def test_member_list_includes_past_positions():
+    # Інфобук пише посади обзерверів у past_positions, current_positions порожні.
+    doc = {
+        "first_name": "Олена",
+        "status": "Observer",
+        "past_positions": ["Photo Resp"],
+    }
+
+    class Members:
+        async def count_documents(self, query):
+            return 1
+
+        def find(self, query, projection):
+            async def rows():
+                yield {k: v for k, v in doc.items() if projection.get(k)}
+
+            return rows()
+
+    mongo = MongoConnector.__new__(MongoConnector)
+    mongo._members = Members()
+    result = asyncio.run(mongo.query_members(status="Observer"))
+    assert result["people"][0]["past_positions"] == ["Photo Resp"]

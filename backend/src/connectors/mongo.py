@@ -356,6 +356,8 @@ class MongoConnector:
                         "birth_date": 1,
                         "mentor_name": 1,
                         "current_positions": 1,
+                        # Інфобук пише посади обзерверів одразу в минулі.
+                        "past_positions": 1,
                     },
                 )
             ]
