@@ -13,6 +13,7 @@ def embed_text(rec: dict) -> str:
     return "\n".join(parts)
 
 
+import asyncio
 import logging
 import random
 import statistics
@@ -68,27 +69,28 @@ class MemeRepository:
         self.total = info.points_count or 0
         return self.total
 
-    async def pick(self, question: str, user_id: int) -> dict | None:
-        """Мем до питання або None.
-
-        Ніколи не кидає, і це тримається структурою, а не обіцянкою в
-        докстрінгу: у `chat.py` виклик стоїть перед `try/finally`, тож виняток
-        звідси не лише забрав би відповідь, а й не дав би звільнити слот
-        юзера — той залип би на всі BUSY_TTL.
-        """
-        if not self.total and self.stickers is None:
+    async def pick(
+        self, question: str, user_id: int, bot_id: int | None = None
+    ) -> dict | None:
+        """Добір медіа до питання, якщо доступний каталог чи колекція мемів."""
+        stickers = self.stickers
+        if stickers is not None and stickers.bot_id != bot_id:
+            stickers = None
+        if not self.total and stickers is None:
             return None
         try:
-            return await self._choose(question, user_id)
+            return await self._choose(question, user_id, stickers)
         except Exception:
             logger.exception("пошук мема впав: %r", question)
             return None
 
-    async def _choose(self, question: str, user_id: int) -> dict | None:
+    async def _choose(
+        self, question: str, user_id: int, stickers: StickerIndex | None
+    ) -> dict | None:
         vector = await self.embedding_model.aget_query_embedding(question)
         seen = self.recent.setdefault(user_id, deque(maxlen=RECENT))
-        if self.stickers is not None:
-            sticker = self.stickers.pick(question, vector, seen)
+        if stickers is not None:
+            sticker = await asyncio.to_thread(stickers.pick, question, vector, seen)
             if sticker is not None:
                 seen.append(sticker["file_unique_id"])
                 return {"type": "sticker", "file_id": sticker["file_id"]}

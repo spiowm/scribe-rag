@@ -12,7 +12,7 @@ from src.api.dependencies import get_db, internal_only
 from src.api.routers import stickers
 from src.config import settings
 from src.vectorstore.memes import MemeRepository
-from src.vectorstore.stickers import DIMENSIONS, StickerIndex
+from src.vectorstore.stickers import DIMENSIONS, StickerIndex, load_sticker_index
 
 MODEL = "gemini-embedding-2"
 
@@ -71,7 +71,12 @@ def test_inline_search_requires_linked_user_and_internal_token(catalog, monkeypa
     headers = {"X-Internal-Token": "test-token"}
 
     with TestClient(app) as client:
-        phrase = {"telegram_id": 123, "query": "Остап Тестчук", "offset": 0}
+        phrase = {
+            "telegram_id": 123,
+            "bot_id": 1,
+            "query": "Остап Тестчук",
+            "offset": 0,
+        }
         assert client.post("/stickers/search", json=phrase).status_code == 401
         assert (
             client.post(
@@ -79,6 +84,10 @@ def test_inline_search_requires_linked_user_and_internal_token(catalog, monkeypa
             ).status_code
             == 403
         )
+        wrong_bot = client.post(
+            "/stickers/search", json={**phrase, "bot_id": 2}, headers=headers
+        )
+        assert wrong_bot.json() == {"items": [], "next_offset": None}
         embed.assert_not_awaited()
 
         response = client.post("/stickers/search", json=phrase, headers=headers)
@@ -124,7 +133,7 @@ def test_media_shares_query_embedding_and_falls_back_to_photo(catalog, monkeypat
         points=[photo, SimpleNamespace(id=56, score=0.1, payload={})]
     )
     qdrant = SimpleNamespace(query_points=AsyncMock(return_value=points))
-    embed = AsyncMock(return_value=vectors[1].tolist())
+    embed = AsyncMock(return_value=((vectors[0] + vectors[1]) / np.sqrt(2)).tolist())
     monkeypatch.setattr(
         "src.vectorstore.memes.presigned_get", lambda *args, **kwargs: "url"
     )
@@ -133,17 +142,33 @@ def test_media_shares_query_embedding_and_falls_back_to_photo(catalog, monkeypat
     )
     repo.total = 2
 
-    assert asyncio.run(repo.pick("Остап Тестчук", 1)) == {
+    assert asyncio.run(repo.pick("Остап Тестчук", 1, 1)) == {
         "type": "sticker",
         "file_id": "bot-file-0",
     }
     embed.assert_awaited_once()
     qdrant.query_points.assert_not_awaited()
 
-    assert asyncio.run(repo.pick("Остап Тестчук", 1))["type"] == "meme"
+    assert asyncio.run(repo.pick("Остап Тестчук", 1, 1))["type"] == "meme"
     qdrant.query_points.assert_awaited_once()
     assert embed.await_count == 2
 
     # Стікер з оцінкою 2 придатний для інлайн-пошуку, але не для автодобору.
     embed.return_value = vectors[2].tolist()
-    assert asyncio.run(repo.pick("питання", 2))["type"] == "meme"
+    assert asyncio.run(repo.pick("питання", 2, 1))["type"] == "meme"
+
+    # Згадка імені без тематичного збігу та інший бот залишають фото-меми.
+    embed.return_value = vectors[1].tolist()
+    assert asyncio.run(repo.pick("Остап Тестчук", 3, 1))["type"] == "meme"
+    embed.return_value = vectors[0].tolist()
+    assert asyncio.run(repo.pick("Остап Тестчук", 4, 2))["type"] == "meme"
+
+
+def test_optional_sticker_catalog_failure_does_not_stop_startup(monkeypatch):
+    def broken_signer(*args):
+        raise RuntimeError("fixture")
+
+    monkeypatch.setattr(settings, "INTERNAL_API_TOKEN", "test-token")
+    monkeypatch.setattr(settings, "STICKERS_INDEX_R2_KEY", "test-key")
+    monkeypatch.setattr("src.vectorstore.stickers.presigned_get", broken_signer)
+    assert asyncio.run(load_sticker_index()) is None

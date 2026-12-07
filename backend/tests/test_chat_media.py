@@ -9,8 +9,8 @@ from src.api.routers import chat
 from src.api.schemas import ChatRequest
 
 
-@pytest.mark.parametrize("early_media", [True, False])
-def test_media_does_not_block_status_or_reply(early_media, monkeypatch):
+@pytest.mark.parametrize("media", ["ready", "slow", "failure"])
+def test_media_does_not_block_status_or_reply(media, monkeypatch):
     monkeypatch.setattr(
         chat.chats,
         "get_or_create_session",
@@ -39,15 +39,18 @@ def test_media_does_not_block_status_or_reply(early_media, monkeypatch):
             await finish_reply.wait()
             return "Відповідь"
 
-        async def pick(*args):
+        async def pick(text, user_id, bot_id):
+            assert bot_id == 1
             try:
                 await release_media.wait()
+                if media == "failure":
+                    raise RuntimeError("fixture")
                 return {"type": "sticker", "file_id": "fixture"}
             finally:
                 cancelled.set()
 
         response = await chat.process_message_stream(
-            ChatRequest(telegram_id=7, message="Хто такий Тестчук?"),
+            ChatRequest(telegram_id=7, message="Хто такий Тестчук?", bot_id=1),
             chain=SimpleNamespace(mongo=None, generate_reply=generate),
             db=None,
             user=SimpleNamespace(id=7),
@@ -59,16 +62,20 @@ def test_media_does_not_block_status_or_reply(early_media, monkeypatch):
                 "type": "status",
                 "text": "Збирання джерел",
             }
-            if early_media:
+            if media == "ready":
                 release_media.set()
                 assert json.loads(await asyncio.wait_for(anext(stream), 1)) == {
                     "type": "sticker",
                     "file_id": "fixture",
                 }
+            reply_event = asyncio.create_task(anext(stream))
+            if media == "failure":
+                release_media.set()
+                await asyncio.wait_for(cancelled.wait(), 1)
+                done, _ = await asyncio.wait({reply_event}, timeout=0.05)
+                assert not done
             finish_reply.set()
-            assert (
-                json.loads(await asyncio.wait_for(anext(stream), 1))["type"] == "reply"
-            )
+            assert json.loads(await asyncio.wait_for(reply_event, 1))["type"] == "reply"
             with pytest.raises(StopAsyncIteration):
                 await anext(stream)
             assert 7 not in chat.BUSY

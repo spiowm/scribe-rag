@@ -96,7 +96,7 @@ async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
             # спить дві секунди перед першим малюнком — так картинка
             # виявляється в чаті першою. Проміжок прикриває індикатор набору.
             async for event in api_client.chat_stream(
-                message=message.text, telegram_id=message.from_user.id
+                message=message.text, telegram_id=message.from_user.id, bot_id=bot.id
             ):
                 if event["type"] == "status":
                     state = event["text"]

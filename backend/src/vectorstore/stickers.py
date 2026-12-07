@@ -5,7 +5,6 @@ from collections.abc import Awaitable, Callable, Collection
 from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
-from zipfile import BadZipFile
 
 import httpx
 import numpy as np
@@ -36,7 +35,8 @@ def query_vector(values: list[float]) -> np.ndarray:
 
 
 class StickerIndex:
-    def __init__(self, records: list[dict], vectors: np.ndarray) -> None:
+    def __init__(self, records: list[dict], vectors: np.ndarray, bot_id: int) -> None:
+        self.bot_id = bot_id
         self._ranking = StickerRanking(records, vectors)
         self._strict = np.asarray(
             [i for i, row in enumerate(records) if row["standalone_score"] == 3],
@@ -49,11 +49,14 @@ class StickerIndex:
     ) -> "StickerIndex":
         with np.load(source, allow_pickle=False) as archive:
             model = archive["model"].item()
+            bot_id = archive["bot_id"].item()
             bot_username = archive["bot_username"].item()
             records = json.loads(archive["records"].item())
             vectors = archive["vectors"].astype(np.float32, copy=False)
         if model != expected_model or model != "gemini-embedding-2":
             raise ValueError("Модель векторів стікерів не збігається з налаштуванням")
+        if not isinstance(bot_id, int) or bot_id <= 0:
+            raise ValueError("Каталог має некоректний ID Telegram-бота")
         if bot_username.casefold() != expected_bot.removeprefix("@").casefold():
             raise ValueError("Каталог стікерів підготовлено для іншого Telegram-бота")
         if not isinstance(records, list) or not records:
@@ -78,7 +81,7 @@ class StickerIndex:
             ):
                 raise ValueError("Некоректний або повторений запис стікера")
             ids.add(row["file_unique_id"])
-        result = cls(records, vectors)
+        result = cls(records, vectors, bot_id)
         logger.info("Завантажено %d стікерів для @%s", len(records), bot_username)
         return result
 
@@ -125,6 +128,7 @@ class StickerIndex:
         normalized = f" {normalize_text(query)} "
         names = [ranking.person_match(i, normalized) for i in self._strict]
         best_name = max(names)
+        threshold = SEMANTIC_THRESHOLD
         if not best_name:
             spread = float(scores.std())
             if not spread:
@@ -134,7 +138,7 @@ class StickerIndex:
         for pos in np.argsort(-scores, kind="stable"):
             if best_name and names[pos] != best_name:
                 continue
-            if not best_name and scores[pos] < threshold:
+            if scores[pos] < threshold:
                 break
             row = ranking.records[self._strict[pos]]
             if row["file_unique_id"] not in recent:
@@ -163,15 +167,7 @@ async def load_sticker_index() -> StickerIndex | None:
             settings.GEMINI_EMBEDDING_MODEL,
             settings.TELEGRAM_BOT_USERNAME,
         )
-    except (
-        BadZipFile,
-        EOFError,
-        KeyError,
-        OSError,
-        TypeError,
-        ValueError,
-        httpx.HTTPError,
-    ) as exc:
+    except Exception as exc:
         # У HTTP-помилці може міститися підписаний URL.
         logger.warning(
             "Не вдалося завантажити каталог стікерів (%s)", type(exc).__name__

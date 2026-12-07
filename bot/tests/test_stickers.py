@@ -24,6 +24,7 @@ def dispatch_inline(
         assert request.headers["x-internal-token"] == "fixture-internal-token"
         assert json.loads(request.content) == {
             "telegram_id": 1,
+            "bot_id": 42,
             "query": "стікер з Тестчуком",
             "offset": expected_offset,
         }

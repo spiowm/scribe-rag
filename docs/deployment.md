@@ -57,7 +57,7 @@ uv run python -m best_stickers.export_sticker_snapshot \
 
 For Compose, place the resulting catalog in the existing private R2 bucket and set `STICKERS_INDEX_R2_KEY` to its object key. For host development, set `STICKERS_INDEX_PATH` to the local file instead. Set `TELEGRAM_BOT_USERNAME` to the target bot username in the backend environment. The backend validates the username and model at startup. Restart it to load a new catalog or clear the setting to disable sticker search and automatic selection.
 
-Enable inline mode with `/setinline` in BotFather for the target bot. Verify a linked account can find a sticker from another chat and an unlinked account sees the membership prompt. Ordinary Telegram messages still use the private chat with the bot.
+The backend serves the catalog only to the Telegram bot ID recorded in the artifact. Enable inline mode with `/setinline` in BotFather for that bot. Verify a linked account can find a sticker from another chat and an unlinked account sees the membership prompt. Ordinary Telegram messages still use the private chat with the bot.
 
 ## Sign in to agy
 

@@ -49,8 +49,8 @@ def test_waiting_media_does_not_hold_up_reply(
                 finally:
                     media_cancelled.set()
 
-        async def chat_stream(message, telegram_id):
-            assert (message, telegram_id) == ("Що таке ІЯК?", 42)
+        async def chat_stream(message, telegram_id, bot_id):
+            assert (message, telegram_id, bot_id) == ("Що таке ІЯК?", 42, 1)
             yield event
             await media_started.wait()
             yield {"type": "reply", "text": "Підсумкова відповідь"}
@@ -67,7 +67,9 @@ def test_waiting_media_does_not_hold_up_reply(
         setattr(message, method, send)
         await asyncio.wait_for(
             chat.handle_chat(
-                message, SimpleNamespace(chat_stream=chat_stream), bot=None
+                message,
+                SimpleNamespace(chat_stream=chat_stream),
+                bot=SimpleNamespace(id=1),
             ),
             timeout=1,
         )

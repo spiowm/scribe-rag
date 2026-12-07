@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import time
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -21,6 +22,7 @@ router = APIRouter(
     prefix="/chat",
     tags=["Chat"],
 )
+logger = logging.getLogger(__name__)
 
 # Один запит на юзера за раз. Без цього два повідомлення, надіслані поспіль,
 # читають однакову історію й пишуть пари впереміш: заміряно, що відповідь на
@@ -33,11 +35,16 @@ BUSY_TTL = 300.0
 MEDIA_TIMEOUT = 2.0
 
 
-async def pick_media(memes: MemeRepository, text: str, user_id: int) -> dict | None:
+async def pick_media(
+    memes: MemeRepository, text: str, user_id: int, bot_id: int | None
+) -> dict | None:
     try:
         async with asyncio.timeout(MEDIA_TIMEOUT):
-            return await memes.pick(text, user_id)
+            return await memes.pick(text, user_id, bot_id)
     except TimeoutError:
+        return None
+    except Exception as exc:
+        logger.warning("Не вдалося підібрати медіа (%s)", type(exc).__name__)
         return None
 
 
@@ -160,7 +167,9 @@ async def process_message_stream(
 
     async def stream():
         task = asyncio.create_task(run())
-        media = asyncio.create_task(pick_media(memes, request.message, user.id))
+        media = asyncio.create_task(
+            pick_media(memes, request.message, user.id, request.bot_id)
+        )
         getter = asyncio.create_task(events.get())
         pending = {task, getter, media}
         try:

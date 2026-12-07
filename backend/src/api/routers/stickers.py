@@ -13,6 +13,7 @@ router = APIRouter(prefix="/stickers", tags=["Stickers"])
 
 class StickerQuery(BaseModel):
     telegram_id: int
+    bot_id: int = Field(gt=0)
     query: str = Field(max_length=256)
     offset: int = Field(default=0, ge=0)
 
@@ -32,7 +33,7 @@ async def search_stickers(
     body: StickerQuery, request: Request, _user: User = Depends(get_user)
 ) -> StickerPage:
     index: StickerIndex | None = request.app.state.stickers
-    if index is None:
+    if index is None or index.bot_id != body.bot_id:
         return StickerPage(items=[])
     try:
         items, next_offset = await index.search(

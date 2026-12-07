@@ -1,7 +1,7 @@
 import logging
 
 import httpx
-from aiogram import Router
+from aiogram import Bot, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import (
     InlineQuery,
@@ -16,7 +16,7 @@ router = Router()
 
 
 @router.inline_query()
-async def search_stickers(query: InlineQuery, api_client: ApiClient) -> None:
+async def search_stickers(query: InlineQuery, api_client: ApiClient, bot: Bot) -> None:
     offset = int(query.offset) if query.offset.isdecimal() else 0
     results: list[InlineQueryResultCachedSticker] = []
     next_offset = ""
@@ -24,7 +24,9 @@ async def search_stickers(query: InlineQuery, api_client: ApiClient) -> None:
     button = None
 
     try:
-        page = await api_client.search_stickers(query.from_user.id, query.query, offset)
+        page = await api_client.search_stickers(
+            query.from_user.id, query.query, offset, bot.id
+        )
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Пошук стікерів недоступний (%s)", type(exc).__name__)
     else:
