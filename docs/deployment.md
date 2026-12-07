@@ -19,7 +19,7 @@ Set the Drive source IDs and any group mappings through Compose or in the enviro
 | `MONGO_DB`, `MONGO_USERS_COLLECTION` | Backend, MCP | Database and collection for member lookups |
 | `R2_BUCKET` | Backend | Bucket used to serve meme images |
 | `PUBLIC_URL` | MCP | Public MCP base URL. The service gets it from `MCP_PUBLIC_URL` in the checked-in Compose file. |
-| `TELEGRAM_BOT_USERNAME` | MCP | Username of the Telegram bot that issues MCP login codes |
+| `TELEGRAM_BOT_USERNAME` | Backend, MCP | Bot username for the sticker catalog and for MCP login codes |
 | `MCP_URL` | Bot | Public URL including `/mcp` |
 
 Use a MongoDB account with read-only access to the member directory. Keep PostgreSQL, Qdrant and the internal backend on loopback or a trusted private network. The backend also checks `X-Internal-Token`. Generate a shared value for the backend and bot with `openssl rand -hex 32`. Expose only the OAuth-protected MCP service to external clients.
@@ -41,6 +41,23 @@ Review the application's deployment policy before pushing changes to its watched
 ### Scheduled sync
 
 The backend syncs Notion and Drive and then refreshes drive permissions on its own schedule. The bot owner sets the interval with `/autosync <hours>` and turns it off with `/autosync off`; `/autosync` alone shows the interval and the result of the last run. Auto-sync is off until the owner sets an interval. The interval and the time of the last run are stored in Postgres, so a redeploy does not start an extra sync. Sync is incremental: it extracts changed files and embeds only changed documents. [Auto-sync](../backend/src/ingestion/autosync.py)
+
+## Sticker catalog
+
+The optional sticker catalog enables inline search for linked BEST members and lets the bot send a relevant sticker while it generates a private-chat reply. Inline search uses all cataloged stickers. Automatic selection uses stickers with `standalone_score == 3` and falls back to photo memes.
+
+Build the catalog from the prepared data and Gemini cache in the `best-stickers` project. Set `--env-file` to a protected file with the target bot token. Telegram file IDs are specific to that bot. [Telegram Bot API](https://core.telegram.org/bots/api#sending-files)
+
+```bash
+uv run python -m best_stickers.export_sticker_snapshot \
+  --data-dir /path/to/prepared/sticker-data \
+  --env-file /path/to/target-bot.env --token-var BOT_TOKEN \
+  --output /path/to/stickers.npz
+```
+
+For Compose, place the resulting catalog in the existing private R2 bucket and set `STICKERS_INDEX_R2_KEY` to its object key. For host development, set `STICKERS_INDEX_PATH` to the local file instead. Set `TELEGRAM_BOT_USERNAME` to the target bot username in the backend environment. The backend validates the username and model at startup. Restart it to load a new catalog or clear the setting to disable sticker search and automatic selection.
+
+Enable inline mode with `/setinline` in BotFather for the target bot. Verify a linked account can find a sticker from another chat and an unlinked account sees the membership prompt. Ordinary Telegram messages still use the private chat with the bot.
 
 ## Sign in to agy
 

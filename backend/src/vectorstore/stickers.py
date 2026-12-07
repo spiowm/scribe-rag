@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
@@ -13,7 +13,9 @@ import numpy as np
 from src.config import settings
 from src.connectors.r2 import presigned_get
 from src.vectorstore.sticker_ranking import (
+    SEMANTIC_THRESHOLD,
     StickerRanking,
+    normalize_text,
     swap_keyboard_layout,
 )
 
@@ -36,6 +38,10 @@ def query_vector(values: list[float]) -> np.ndarray:
 class StickerIndex:
     def __init__(self, records: list[dict], vectors: np.ndarray) -> None:
         self._ranking = StickerRanking(records, vectors)
+        self._strict = np.asarray(
+            [i for i, row in enumerate(records) if row["standalone_score"] == 3],
+            dtype=np.intp,
+        )
 
     @classmethod
     def load(
@@ -108,6 +114,32 @@ class StickerIndex:
             for i in order[offset:end]
         ]
         return items, end if end < len(order) else None
+
+    def pick(
+        self, query: str, vector: list[float], recent: Collection[int | str]
+    ) -> dict | None:
+        if not len(self._strict):
+            return None
+        ranking = self._ranking
+        scores = (ranking.vectors @ query_vector(vector))[self._strict]
+        normalized = f" {normalize_text(query)} "
+        names = [ranking.person_match(i, normalized) for i in self._strict]
+        best_name = max(names)
+        if not best_name:
+            spread = float(scores.std())
+            if not spread:
+                return None
+            # Як у доборі мемів, поріг виразності порівнює результат з його корпусом.
+            threshold = max(SEMANTIC_THRESHOLD, float(scores.mean()) + 3.0 * spread)
+        for pos in np.argsort(-scores, kind="stable"):
+            if best_name and names[pos] != best_name:
+                continue
+            if not best_name and scores[pos] < threshold:
+                break
+            row = ranking.records[self._strict[pos]]
+            if row["file_unique_id"] not in recent:
+                return row
+        return None
 
 
 async def load_sticker_index() -> StickerIndex | None:

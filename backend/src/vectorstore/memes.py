@@ -22,6 +22,7 @@ from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 from qdrant_client import AsyncQdrantClient
 
 from src.connectors.r2 import presigned_get
+from src.vectorstore.stickers import StickerIndex
 
 logger = logging.getLogger(__name__)
 
@@ -41,14 +42,16 @@ class MemeRepository:
         client: AsyncQdrantClient,
         collection: str,
         embedding_model: GoogleGenAIEmbedding,
+        stickers: StickerIndex | None = None,
     ) -> None:
         # Клієнт спільний із QdrantRepository: сервер один, пул з'єднань теж
         # має бути один. Різні тут лише колекція й політика відбору.
         self.client = client
         self.collection = collection
         self.embedding_model = embedding_model
+        self.stickers = stickers
         # Покази живуть у памʼяті: втрата на рестарті коштує одного повтору.
-        self.recent: dict[int, deque[int]] = {}
+        self.recent: dict[int, deque[int | str]] = {}
         self.total = 0
 
     async def warm(self) -> int:
@@ -73,7 +76,7 @@ class MemeRepository:
         звідси не лише забрав би відповідь, а й не дав би звільнити слот
         юзера — той залип би на всі BUSY_TTL.
         """
-        if not self.total:
+        if not self.total and self.stickers is None:
             return None
         try:
             return await self._choose(question, user_id)
@@ -83,6 +86,14 @@ class MemeRepository:
 
     async def _choose(self, question: str, user_id: int) -> dict | None:
         vector = await self.embedding_model.aget_query_embedding(question)
+        seen = self.recent.setdefault(user_id, deque(maxlen=RECENT))
+        if self.stickers is not None:
+            sticker = self.stickers.pick(question, vector, seen)
+            if sticker is not None:
+                seen.append(sticker["file_unique_id"])
+                return {"type": "sticker", "file_id": sticker["file_id"]}
+        if not self.total:
+            return None
         found = await self.client.query_points(
             self.collection,
             query=vector,
@@ -97,8 +108,6 @@ class MemeRepository:
         mu, sd = statistics.mean(scores), statistics.pstdev(scores)
         if not sd:
             return None
-
-        seen = self.recent.setdefault(user_id, deque(maxlen=RECENT))
 
         # Ворота вирішують не «мем чи ні», а «влучний чи просто випадковий»:
         # правильного мема під питання не існує, а випадковий сам собою заходить.
@@ -129,6 +138,7 @@ class MemeRepository:
             payload.get("joke", "")[:80],
         )
         return {
+            "type": "meme",
             "url": presigned_get(f"memes/{chosen.id}.jpg", expires=URL_TTL),
             # Підпис групи — для мемів з альбому: там текст належить першому
             # повідомленню, а решта приходять порожні. Таких 48.

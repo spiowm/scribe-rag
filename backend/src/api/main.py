@@ -65,6 +65,7 @@ async def lifespan(app: FastAPI):
         client=app.state.qdrant.qdrant_client,
         collection=settings.QDRANT_MEMES_COLLECTION,
         embedding_model=embedding_model,
+        stickers=app.state.stickers,
     )
     await app.state.memes.warm()
 

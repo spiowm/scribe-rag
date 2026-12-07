@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from src.api.dependencies import get_db, internal_only
 from src.api.routers import stickers
 from src.config import settings
+from src.vectorstore.memes import MemeRepository
 from src.vectorstore.stickers import DIMENSIONS, StickerIndex
 
 MODEL = "gemini-embedding-2"
@@ -113,3 +114,36 @@ def test_inline_search_requires_linked_user_and_internal_token(catalog, monkeypa
             "items": [],
             "next_offset": None,
         }
+
+
+def test_media_shares_query_embedding_and_falls_back_to_photo(catalog, monkeypatch):
+    path, vectors = catalog
+    index = StickerIndex.load(path, MODEL, "demo_bot")
+    photo = SimpleNamespace(id=55, score=0.8, payload={})
+    points = SimpleNamespace(
+        points=[photo, SimpleNamespace(id=56, score=0.1, payload={})]
+    )
+    qdrant = SimpleNamespace(query_points=AsyncMock(return_value=points))
+    embed = AsyncMock(return_value=vectors[1].tolist())
+    monkeypatch.setattr(
+        "src.vectorstore.memes.presigned_get", lambda *args, **kwargs: "url"
+    )
+    repo = MemeRepository(
+        qdrant, "memes", SimpleNamespace(aget_query_embedding=embed), index
+    )
+    repo.total = 2
+
+    assert asyncio.run(repo.pick("Остап Тестчук", 1)) == {
+        "type": "sticker",
+        "file_id": "bot-file-0",
+    }
+    embed.assert_awaited_once()
+    qdrant.query_points.assert_not_awaited()
+
+    assert asyncio.run(repo.pick("Остап Тестчук", 1))["type"] == "meme"
+    qdrant.query_points.assert_awaited_once()
+    assert embed.await_count == 2
+
+    # Стікер з оцінкою 2 придатний для інлайн-пошуку, але не для автодобору.
+    embed.return_value = vectors[2].tolist()
+    assert asyncio.run(repo.pick("питання", 2))["type"] == "meme"
