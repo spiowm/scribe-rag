@@ -31,6 +31,7 @@ class GDriveConnector:
     DRIVES_URL = "https://www.googleapis.com/drive/v3/drives"
     DOCS_URL = "https://docs.googleapis.com/v1/documents"
     SHEETS_URL = "https://sheets.googleapis.com/v4/spreadsheets"
+    SHEETS_BATCH = 20
     SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
     FOLDER = "application/vnd.google-apps.folder"
     SHORTCUT = "application/vnd.google-apps.shortcut"
@@ -417,12 +418,18 @@ class GDriveConnector:
         ]
         if not titles:
             return []
-        response = await self._get_with_retry(
-            f"{self.SHEETS_URL}/{file_id}/values:batchGet",
-            params={"ranges": ["'" + t.replace("'", "''") + "'" for t in titles]},
-        )
-        ranges = response.json().get("valueRanges", [])
-        return [(t, r.get("values", [])) for t, r in zip(titles, ranges)]
+        # Діапазони йдуть у рядку запиту: кирилична назва в URL — це 6 байт на
+        # літеру, тож аркуші йдуть пачками, щоб не впертися в довжину URL.
+        out: list[tuple[str, list[list[str]]]] = []
+        for i in range(0, len(titles), self.SHEETS_BATCH):
+            batch = titles[i : i + self.SHEETS_BATCH]
+            response = await self._get_with_retry(
+                f"{self.SHEETS_URL}/{file_id}/values:batchGet",
+                params={"ranges": ["'" + t.replace("'", "''") + "'" for t in batch]},
+            )
+            ranges = response.json().get("valueRanges", [])
+            out += [(t, r.get("values", [])) for t, r in zip(batch, ranges)]
+        return out
 
     async def close(self) -> None:
         await self._client.aclose()

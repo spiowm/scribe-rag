@@ -62,3 +62,10 @@ def test_values_keep_text_openpyxl_would_reject_or_drop():
     assert "«Відповіді  форма 1»" in text
     assert "Оля — Коментар: =)" in text
     assert "Петро — Коментар: ок далі" in text
+
+
+def test_book_without_sheets_and_odd_titles():
+    assert sheet_text(values_xlsx([])) == ("", 0)
+    long = "Відповіді\x0bформи за осінній семестр 2026 року"
+    text, _ = sheet_text(values_xlsx([(long, [["Ім'я", "Коментар"], ["Оля", "так"]])]))
+    assert "## Аркуш «Відповіді форми за осінній семе»" in text

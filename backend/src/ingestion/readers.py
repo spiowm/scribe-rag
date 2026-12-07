@@ -82,7 +82,8 @@ class Reader:
             if self.export_fallback:
                 return await gdrive.export(file_id, self.export_fallback)
             if self.sheets_api:
-                return values_xlsx(await gdrive.sheet_values(file_id))
+                values = await gdrive.sheet_values(file_id)
+                return await asyncio.to_thread(values_xlsx, values)
             raise
 
     async def read(self, blob: bytes) -> tuple[str, int]:
