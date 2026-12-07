@@ -67,6 +67,34 @@ def _note_result(entry: dict, result: dict) -> None:
         entry["error"] = result["error"]
 
 
+def _drop_seen_chunks(run: dict, result: dict) -> int:
+    """Фрагменти, які модель уже бачила в цій розмові, замінює посиланням на крок.
+
+    Другий і третій пошук однієї відповіді часто повертають ті самі фрагменти:
+    у наскрізній перевірці 06.12 це 0–36% тексту пошуку у відповідях з кількома
+    пошуками. Назва й source_id лишаються, щоб модель могла дочитати документ.
+    """
+    if not isinstance(result.get("results"), list):
+        return 0
+    shown = run.setdefault("seen_chunks", {})
+    step = run.get("steps", 0)
+    repeated = 0
+    for pos, item in enumerate(result["results"]):
+        key = (item.get("source_id"), item.get("text"))
+        if key[1] is None:
+            continue
+        if key in shown:
+            repeated += 1
+            result["results"][pos] = {
+                "source_id": item.get("source_id"),
+                "title": item.get("title"),
+                "note": f"той самий фрагмент уже є в результатах кроку {shown[key]}",
+            }
+        else:
+            shown[key] = step
+    return repeated
+
+
 def run_record(run: dict, seconds: float) -> dict:
     """Що зберегти біля відповіді, щоб потім розібрати 👎 без повторного прогону."""
     record = {
@@ -221,6 +249,8 @@ class RagChain:
             raise
         finally:
             entry["ms"] = round((time.monotonic() - started) * 1000)
+        if repeated := _drop_seen_chunks(run, result):
+            entry["repeated_chunks"] = repeated
         _note_result(entry, result)
         return result
 
@@ -238,6 +268,7 @@ class RagChain:
             raise AgyError(reason)
         # Нова спроба — новий процес і нова розмова: того, що «вище», у ній немає.
         current_run().pop("seen_calls", None)
+        current_run().pop("seen_chunks", None)
         proc = AgyProcess(
             bin_path=settings.AGY_BIN,
             home=settings.AGY_HOME,
@@ -358,6 +389,7 @@ class RagChain:
                 calls=[],
                 journal=[],
                 seen_calls={},
+                seen_chunks={},
             )
             run.pop("attempt")
 
