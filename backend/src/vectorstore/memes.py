@@ -130,7 +130,11 @@ class MemeRepository:
         if chosen is None and (sticker := stickers.generic(seen)) is not None:
             seen.append(sticker["file_unique_id"])
             logger.info("загальна реакція %s", sticker["file_unique_id"])
-            chosen = {"type": "sticker", "file_id": sticker["file_id"]}
+            chosen = {
+                "type": "sticker",
+                "file_id": sticker["file_id"],
+                "id": sticker["file_unique_id"],
+            }
         return chosen
 
     async def _formula(
@@ -144,7 +148,11 @@ class MemeRepository:
             sticker = await asyncio.to_thread(stickers.pick, question, vector, seen)
             if sticker is not None:
                 seen.append(sticker["file_unique_id"])
-                return {"type": "sticker", "file_id": sticker["file_id"]}
+                return {
+                    "type": "sticker",
+                    "file_id": sticker["file_id"],
+                    "id": sticker["file_unique_id"],
+                }
         if not self.total:
             return None
         found = await self.client.query_points(
@@ -228,7 +236,11 @@ class MemeRepository:
         if kind == "sticker":
             seen.append(chosen["file_unique_id"])
             logger.info("модель обрала стікер %s", chosen["file_unique_id"])
-            return {"type": "sticker", "file_id": chosen["file_id"]}
+            return {
+                "type": "sticker",
+                "file_id": chosen["file_id"],
+                "id": chosen["file_unique_id"],
+            }
         seen.append(chosen.id)
         logger.info("модель обрала мем %s", chosen.id)
         return self._meme(chosen)
@@ -238,6 +250,7 @@ class MemeRepository:
         payload = chosen.payload or {}
         return {
             "type": "meme",
+            "id": str(chosen.id),
             "url": presigned_get(f"memes/{chosen.id}.jpg", expires=URL_TTL),
             # Підпис групи — для мемів з альбому: там текст належить першому
             # повідомленню, а решта приходять порожні. Таких 48.

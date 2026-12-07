@@ -217,6 +217,7 @@ def test_media_shares_query_embedding_and_falls_back_to_photo(catalog, monkeypat
     assert asyncio.run(repo.pick("Остап Тестчук", 1, 1)) == {
         "type": "sticker",
         "file_id": "bot-file-0",
+        "id": "0",
     }
     embed.assert_awaited_once()
     qdrant.query_points.assert_not_awaited()
@@ -235,6 +236,7 @@ def test_media_shares_query_embedding_and_falls_back_to_photo(catalog, monkeypat
     assert asyncio.run(repo.pick("Що написав Остап Тестчук у листі?", 3, 1)) == {
         "type": "sticker",
         "file_id": "bot-file-0",
+        "id": "0",
     }
     # Інший бот залишає фото-меми.
     embed.return_value = vectors[0].tolist()
@@ -349,17 +351,20 @@ def test_model_choice_covers_memes_and_falls_back_to_formula(catalog, monkeypatc
     assert asyncio.run(repo.pick("Остап Тестчук", 2, 1)) == {
         "type": "sticker",
         "file_id": "bot-file-0",
+        "id": "0",
     }
     picker.choose.side_effect = RuntimeError("fixture")
     assert asyncio.run(repo.pick("Остап Тестчук", 3, 1)) == {
         "type": "sticker",
         "file_id": "bot-file-0",
+        "id": "0",
     }
     # Однакова схожість з усіма: формулі нема на що спертися.
     embed.return_value = vectors.sum(axis=0).tolist()
     assert asyncio.run(repo.pick("питання без збігу", 4, 1)) == {
         "type": "sticker",
         "file_id": "bot-file-9",
+        "id": "9",
     }
 
 
