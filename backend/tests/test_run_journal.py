@@ -102,3 +102,36 @@ def test_record_is_json_and_keeps_agy_failures():
     json.dumps(record)  # службові поля run (колбек, ключі-кортежі) не потрапляють
     assert record["errors"] == ["agy, спроба 1: тайм-аут"] and record["calls"] == []
     assert "tokens" not in record
+
+
+def test_chunks_seen_earlier_in_reply_are_replaced_by_note(monkeypatch):
+    async def search(deps, args, limits, scopes):
+        texts = {"перший": ["a1", "b1"], "другий": ["b1", "c1", "a1"]}[args["query"]]
+        return {
+            "results": [
+                {"source_id": t[0], "title": t[0].upper(), "url": "u", "text": t}
+                for t in texts
+            ]
+        }
+
+    fake(monkeypatch, "search_knowledge_base", search)
+    rag = object.__new__(chain_mod.RagChain)
+    chain_mod.LAST_RUN.set({"steps": 1})
+    first = call(rag, "search_knowledge_base", query="перший")
+    chain_mod.current_run()["steps"] = 2
+    second = call(rag, "search_knowledge_base", query="другий")
+
+    assert [r["text"] for r in first["results"]] == ["a1", "b1"]
+    b1, c1, a1 = second["results"]
+    assert c1["text"] == "c1"
+    assert b1 == {"source_id": "b", "title": "B",
+                  "note": "той самий фрагмент уже є в результатах кроку 1"}
+    assert "text" not in a1 and a1["source_id"] == "a"
+    entry = chain_mod.current_run()["journal"][1]
+    assert entry["repeated_chunks"] == 2 and entry["source_ids"] == ["b", "c", "a"]
+
+    # Нова спроба agy — нова розмова, тож фрагменти знову повні.
+    chain_mod.current_run().pop("seen_chunks")
+    chain_mod.current_run().pop("seen_calls")
+    again = call(rag, "search_knowledge_base", query="другий")
+    assert all("text" in r for r in again["results"])
