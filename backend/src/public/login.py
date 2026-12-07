@@ -1,6 +1,7 @@
 import secrets
 import time
 from html import escape
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -41,7 +42,8 @@ PAGE = """<!doctype html>
 </body>
 </html>"""
 
-FORM = """<p>Отримай код у Telegram-боті BEST Lviv і встав його сюди.</p>
+FORM = """{client}
+<p>Отримай код у Telegram-боті BEST Lviv і встав його сюди.</p>
 <p><a class="button" href="{bot_link}" target="_blank" rel="noopener">
 Відкрити бота й отримати код</a></p>
 {error}
@@ -55,9 +57,35 @@ EXPIRED = """<p class="error">Посилання для входу застар�
 Почни підключення заново там, звідки прийшов.</p>"""
 
 
+# Хто просить доступ і куди піде код. Реєстрація клієнтів відкрита (DCR), тож
+# без цього зловмисник міг би зареєструвати клієнта зі своїм redirect_uri і
+# надіслати людині справжнє посилання на цю сторінку (A5 з аудиту доступів).
+CLIENT = """<p>Доступ до бази просить <b>{name}</b>. Після входу браузер
+перейде на <b>{host}</b>.</p>
+<p>Якщо ти зараз нічого не підключаєш, закрий цю сторінку й не вводь код.</p>"""
+
+LOCAL = {"localhost", "127.0.0.1", "::1"}
+
+
+def _client(pending: str) -> str:
+    entry = provider.pending.get(pending)
+    if entry is None:
+        return ""
+    host = urlsplit(str(entry.params.redirect_uri)).hostname or "невідома адреса"
+    if host in LOCAL:
+        host = f"{host} (застосунок на цьому компʼютері)"
+    name = entry.client_name or "застосунок без назви"
+    return CLIENT.format(name=escape(name), host=escape(host))
+
+
 def _form(pending: str, error: str = "") -> HTMLResponse:
     error_html = f'<p class="error">{escape(error)}</p>' if error else ""
-    body = FORM.format(pending=escape(pending), error=error_html, bot_link=BOT_LINK)
+    body = FORM.format(
+        client=_client(pending),
+        pending=escape(pending),
+        error=error_html,
+        bot_link=BOT_LINK,
+    )
     return HTMLResponse(PAGE.format(body=body))
 
 
