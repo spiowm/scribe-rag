@@ -15,6 +15,7 @@ dependencies = [
     "llama-index-llms-google-genai>=0.9.5",
     "mcp>=2.3.0",
     "notion-client>=3.1.0",
+    "numpy>=2.4.6,<3",
     "olefile>=0.47",
     "openpyxl>=3.1.5",
     "pydantic-settings>=2.14.1",

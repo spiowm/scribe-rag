@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     QDRANT_PORT: int = 6333
     QDRANT_COLLECTION_NAME: str = "general"
     QDRANT_MEMES_COLLECTION: str = "memes"
+    STICKERS_INDEX_PATH: str = ""
+    STICKERS_INDEX_R2_KEY: str = ""
 
     # Секрети R2, Notion і Drive потрібні лише конекторам backend, тому тут
     # необовʼязкові: публічний MCP-сервіс стартує без них. Backend перевіряє

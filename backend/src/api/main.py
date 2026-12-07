@@ -7,7 +7,7 @@ from google import genai
 from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 
 from src.api.dependencies import internal_only
-from src.api.routers import admin, auth, chat, drives, sync
+from src.api.routers import admin, auth, chat, drives, stickers, sync
 from src.config import settings
 from src.connectors.gdrive import GDriveConnector
 from src.connectors.mongo import MongoConnector
@@ -18,6 +18,7 @@ from src.generation.chain import RagChain
 from src.ingestion import autosync
 from src.vectorstore.memes import MemeRepository
 from src.vectorstore.qdrant import QdrantRepository
+from src.vectorstore.stickers import load_sticker_index
 
 logging.basicConfig(level=logging.INFO)
 
@@ -50,6 +51,8 @@ async def lifespan(app: FastAPI):
         retry_min_seconds=2,
         retry_max_seconds=60,
     )
+    app.state.embedding_model = embedding_model
+    app.state.stickers = await load_sticker_index()
 
     app.state.qdrant = QdrantRepository(
         url=settings.QDRANT_URL,
@@ -131,6 +134,7 @@ app.include_router(chat.router, dependencies=internal)
 app.include_router(auth.router, dependencies=internal)
 app.include_router(admin.router, dependencies=internal)
 app.include_router(drives.router, dependencies=internal)
+app.include_router(stickers.router, dependencies=internal)
 
 
 @app.get("/")

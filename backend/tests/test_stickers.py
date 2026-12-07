@@ -1,0 +1,115 @@
+import asyncio
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import numpy as np
+import pytest
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
+
+from src.api.dependencies import get_db, internal_only
+from src.api.routers import stickers
+from src.config import settings
+from src.vectorstore.stickers import DIMENSIONS, StickerIndex
+
+MODEL = "gemini-embedding-2"
+
+
+@pytest.fixture
+def catalog(tmp_path):
+    rows = [
+        {
+            "file_unique_id": str(i),
+            "file_id": f"bot-file-{i}",
+            "standalone_score": 3,
+            "pack_short_name": "test",
+            "index": i,
+        }
+        for i in range(42)
+    ]
+    rows[0].update(people=["Тестчук Остап"], face_people=["Тестчук Остап"])
+    rows[1].update(people=["Тестчук Лада"], face_people=["Тестчук Лада"])
+    rows[2]["standalone_score"] = 2
+    vectors = np.eye(len(rows), DIMENSIONS, dtype=np.float32)
+    path = tmp_path / "test.npz"
+    np.savez(
+        path,
+        records=json.dumps(rows, ensure_ascii=False),
+        vectors=vectors,
+        model=MODEL,
+        bot_id=1,
+        bot_username="demo_bot",
+    )
+    return path, vectors
+
+
+def test_snapshot_rejects_other_bot_or_model(catalog):
+    path, _ = catalog
+    with pytest.raises(ValueError, match="іншого Telegram-бота"):
+        StickerIndex.load(path, MODEL, "other_bot")
+    with pytest.raises(ValueError, match="Модель"):
+        StickerIndex.load(path, "other-model", "demo_bot")
+
+
+def test_inline_search_requires_linked_user_and_internal_token(catalog, monkeypatch):
+    path, vectors = catalog
+    monkeypatch.setattr(settings, "INTERNAL_API_TOKEN", "test-token")
+    monkeypatch.setattr(
+        "src.api.dependencies.users.get_user_by_telegram_id",
+        AsyncMock(
+            side_effect=lambda db, telegram_id: object() if telegram_id == 123 else None
+        ),
+    )
+    app = FastAPI()
+    app.dependency_overrides[get_db] = lambda: None
+    app.include_router(stickers.router, dependencies=[Depends(internal_only)])
+    app.state.stickers = StickerIndex.load(path, MODEL, "demo_bot")
+    embed = AsyncMock(return_value=vectors[4].tolist())
+    app.state.embedding_model = SimpleNamespace(aget_query_embedding=embed)
+    headers = {"X-Internal-Token": "test-token"}
+
+    with TestClient(app) as client:
+        phrase = {"telegram_id": 123, "query": "Остап Тестчук", "offset": 0}
+        assert client.post("/stickers/search", json=phrase).status_code == 401
+        assert (
+            client.post(
+                "/stickers/search", json={**phrase, "telegram_id": 321}, headers=headers
+            ).status_code
+            == 403
+        )
+        embed.assert_not_awaited()
+
+        response = client.post("/stickers/search", json=phrase, headers=headers)
+        assert response.status_code == 200
+        assert response.json()["items"][:2] == [
+            {"id": "0", "file_id": "bot-file-0"},
+            {"id": "1", "file_id": "bot-file-1"},
+        ]
+        response = client.post(
+            "/stickers/search",
+            json={**phrase, "query": "стікер з Тестчуком"},
+            headers=headers,
+        )
+        assert {item["id"] for item in response.json()["items"][:2]} == {"0", "1"}
+
+        first = client.post(
+            "/stickers/search", json={**phrase, "query": ""}, headers=headers
+        ).json()
+        second = client.post(
+            "/stickers/search",
+            json={**phrase, "query": "", "offset": first["next_offset"]},
+            headers=headers,
+        ).json()
+        assert len(first["items"]) == 30
+        assert len(second["items"]) == 12 and second["next_offset"] is None
+        assert not {row["id"] for row in first["items"]} & {
+            row["id"] for row in second["items"]
+        }
+        assert embed.await_count == 2
+
+        embed.side_effect = TimeoutError
+        assert client.post("/stickers/search", json=phrase, headers=headers).json() == {
+            "items": [],
+            "next_offset": None,
+        }

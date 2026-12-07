@@ -1,0 +1,147 @@
+import asyncio
+import json
+import logging
+from collections.abc import Awaitable, Callable
+from io import BytesIO
+from pathlib import Path
+from typing import BinaryIO
+from zipfile import BadZipFile
+
+import httpx
+import numpy as np
+
+from src.config import settings
+from src.connectors.r2 import presigned_get
+from src.vectorstore.sticker_ranking import (
+    StickerRanking,
+    swap_keyboard_layout,
+)
+
+logger = logging.getLogger(__name__)
+DIMENSIONS = 3072
+PAGE_SIZE = 30
+QUERY_TIMEOUT = 2.5
+
+
+def query_vector(values: list[float]) -> np.ndarray:
+    vector = np.asarray(values, dtype=np.float32)
+    if vector.shape != (DIMENSIONS,) or not np.isfinite(vector).all():
+        raise ValueError("Некоректний вектор запиту")
+    length = np.linalg.norm(vector)
+    if not length or not np.isfinite(length):
+        raise ValueError("Некоректна норма вектора запиту")
+    return vector / length
+
+
+class StickerIndex:
+    def __init__(self, records: list[dict], vectors: np.ndarray) -> None:
+        self._ranking = StickerRanking(records, vectors)
+
+    @classmethod
+    def load(
+        cls, source: Path | BinaryIO, expected_model: str, expected_bot: str
+    ) -> "StickerIndex":
+        with np.load(source, allow_pickle=False) as archive:
+            model = archive["model"].item()
+            bot_username = archive["bot_username"].item()
+            records = json.loads(archive["records"].item())
+            vectors = archive["vectors"].astype(np.float32, copy=False)
+        if model != expected_model or model != "gemini-embedding-2":
+            raise ValueError("Модель векторів стікерів не збігається з налаштуванням")
+        if bot_username.casefold() != expected_bot.removeprefix("@").casefold():
+            raise ValueError("Каталог стікерів підготовлено для іншого Telegram-бота")
+        if not isinstance(records, list) or not records:
+            raise ValueError("Каталог стікерів порожній або не має списку записів")
+        if (
+            vectors.shape != (len(records), DIMENSIONS)
+            or not np.isfinite(vectors).all()
+        ):
+            raise ValueError("Вектори стікерів не відповідають каталогу")
+        if not np.allclose(np.linalg.norm(vectors, axis=1), 1.0, atol=1e-3):
+            raise ValueError("Вектори стікерів не нормалізовані")
+        ids = set()
+        for row in records:
+            if (
+                not isinstance(row, dict)
+                or not isinstance(row.get("file_unique_id"), str)
+                or not row["file_unique_id"]
+                or not isinstance(row.get("file_id"), str)
+                or not row["file_id"]
+                or row.get("standalone_score") not in (1, 2, 3)
+                or row["file_unique_id"] in ids
+            ):
+                raise ValueError("Некоректний або повторений запис стікера")
+            ids.add(row["file_unique_id"])
+        result = cls(records, vectors)
+        logger.info("Завантажено %d стікерів для @%s", len(records), bot_username)
+        return result
+
+    async def search(
+        self, query: str, offset: int, embed: Callable[[str], Awaitable[list[float]]]
+    ) -> tuple[list[dict[str, str]], int | None]:
+        query = query.strip()
+        ranking = self._ranking
+        if query:
+
+            async def rank(text: str) -> tuple[list[tuple[float, int]], int]:
+                vector = query_vector(await embed(text))
+                return await asyncio.to_thread(ranking.rank, text, vector)
+
+            async with asyncio.timeout(QUERY_TIMEOUT):
+                matches, lex_count = await rank(query)
+                if not lex_count and len(query) >= 2:
+                    swapped = swap_keyboard_layout(query)
+                    if swapped != query:
+                        alternate, alternate_count = await rank(swapped)
+                        if alternate_count:
+                            matches = alternate
+            order = [i for _, i in matches]
+        else:
+            order = ranking.default_order
+
+        end = offset + PAGE_SIZE
+        items = [
+            {
+                "id": ranking.records[i]["file_unique_id"],
+                "file_id": ranking.records[i]["file_id"],
+            }
+            for i in order[offset:end]
+        ]
+        return items, end if end < len(order) else None
+
+
+async def load_sticker_index() -> StickerIndex | None:
+    path, key = settings.STICKERS_INDEX_PATH, settings.STICKERS_INDEX_R2_KEY
+    if not (path or key):
+        return None
+    if not settings.INTERNAL_API_TOKEN:
+        logger.warning("Каталог стікерів потребує INTERNAL_API_TOKEN")
+        return None
+    try:
+        if path:
+            source: Path | BinaryIO = Path(path)
+        else:
+            async with httpx.AsyncClient(timeout=10) as client:
+                response = await client.get(presigned_get(key))
+                response.raise_for_status()
+                source = BytesIO(response.content)
+        return await asyncio.to_thread(
+            StickerIndex.load,
+            source,
+            settings.GEMINI_EMBEDDING_MODEL,
+            settings.TELEGRAM_BOT_USERNAME,
+        )
+    except (
+        BadZipFile,
+        EOFError,
+        KeyError,
+        OSError,
+        TypeError,
+        ValueError,
+        httpx.HTTPError,
+    ) as exc:
+        # У HTTP-помилці може міститися підписаний URL.
+        logger.warning(
+            "Не вдалося завантажити каталог стікерів (%s)", type(exc).__name__
+        )
+        return None
