@@ -110,9 +110,13 @@ def test_inline_search_requires_linked_user_and_internal_token(catalog, monkeypa
     monkeypatch.setattr(
         "src.api.dependencies.users.get_user_by_telegram_id",
         AsyncMock(
-            side_effect=lambda db, telegram_id: object() if telegram_id == 123 else None
+            side_effect=lambda db, telegram_id: (
+                SimpleNamespace(id=7) if telegram_id == 123 else None
+            )
         ),
     )
+    record = AsyncMock()
+    monkeypatch.setattr("src.repository.inline_log.record_search", record)
     app = FastAPI()
     app.dependency_overrides[get_db] = lambda: None
     app.include_router(stickers.router, dependencies=[Depends(internal_only)])
@@ -140,13 +144,27 @@ def test_inline_search_requires_linked_user_and_internal_token(catalog, monkeypa
         )
         assert wrong_bot.json() == {"items": [], "next_offset": None}
         embed.assert_not_awaited()
+        record.assert_not_awaited()
 
-        response = client.post("/stickers/search", json=phrase, headers=headers)
+        response = client.post(
+            "/stickers/search",
+            json={**phrase, "chat_type": "supergroup"},
+            headers=headers,
+        )
         assert response.status_code == 200
         assert response.json()["items"][:2] == [
             {"id": "0", "file_id": "bot-file-0"},
             {"id": "1", "file_id": "bot-file-1"},
         ]
+        user_id, kind, query, offset, chat_type, results, _ms = record.await_args.args
+        assert (user_id, kind, query, offset, chat_type) == (
+            7,
+            "sticker",
+            "Остап Тестчук",
+            0,
+            "supergroup",
+        )
+        assert results == [item["id"] for item in response.json()["items"]]
         response = client.post(
             "/stickers/search",
             json={**phrase, "query": "стікер з Тестчуком"},

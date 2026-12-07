@@ -27,6 +27,7 @@ def dispatch_inline(
             "bot_id": 42,
             "query": "стікер з Тестчуком",
             "offset": expected_offset,
+            "chat_type": "supergroup",
         }
         return response
 
