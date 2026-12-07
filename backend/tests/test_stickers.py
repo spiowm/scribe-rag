@@ -237,6 +237,30 @@ def test_optional_sticker_catalog_failure_does_not_stop_startup(monkeypatch):
     assert asyncio.run(load_sticker_index()) is None
 
 
+def test_photo_meme_beside_stickers_needs_a_stronger_match(catalog, monkeypatch):
+    path, vectors = catalog
+    index = StickerIndex.load(path, MODEL, "demo_bot")
+    # Один виділений мем серед 12 дає z = sqrt(11) ≈ 3.3: між двома воротами.
+    points = SimpleNamespace(
+        points=[
+            SimpleNamespace(id=55, score=0.8, payload={}),
+            *[SimpleNamespace(id=i, score=0.1, payload={}) for i in range(56, 67)],
+        ]
+    )
+    qdrant = SimpleNamespace(query_points=AsyncMock(return_value=points))
+    embed = AsyncMock(return_value=vectors[2].tolist())
+    monkeypatch.setattr(
+        "src.vectorstore.memes.presigned_get", lambda *args, **kwargs: "url"
+    )
+    embedder = SimpleNamespace(aget_query_embedding=embed)
+    with_stickers = MemeRepository(qdrant, "memes", embedder, index)
+    photos_only = MemeRepository(qdrant, "memes", embedder)
+    with_stickers.total = photos_only.total = len(points.points)
+
+    assert asyncio.run(with_stickers.pick("Питання без стікера", 1, 1)) is None
+    assert asyncio.run(photos_only.pick("Питання без стікера", 1))["type"] == "meme"
+
+
 def test_names_match_without_apostrophe_and_with_vowel_shift():
     rows = [{"face_people": ["Д'яченко Назар"]}, {"face_people": ["Явір Руслан"]}]
     ranking = StickerRanking(rows, np.zeros((2, 3), dtype=np.float32))

@@ -31,6 +31,9 @@ logger = logging.getLogger(__name__)
 # Наскільки мем має вистрибувати над середнім, щоб вважатись влучним.
 # Старий режим без каталогу стікерів дозволяє випадкові фото-меми.
 GATE = 3.0
+# Поруч із каталогом стікерів фото-мем іде лише як влучний: на 21 запиті без
+# стікера суддя дав 0 третині мемів із z 3.0–3.6 і жодному з z від 3.6.
+STICKER_MODE_GATE = 3.6
 # Скільки останніх мемів юзера пам'ятаємо, щоб не повторюватись одразу.
 RECENT = 20
 # Телеграм забирає файл одразу, тож підпису вистачає хвилин. Коли файл уже
@@ -112,10 +115,11 @@ class MemeRepository:
         if not sd:
             return None
 
+        gate = GATE if stickers is None else STICKER_MODE_GATE
         related = [
             point
             for point in points
-            if (point.score - mu) / sd >= GATE
+            if (point.score - mu) / sd >= gate
             and (stickers is None or point.score >= SEMANTIC_THRESHOLD)
         ]
         if stickers is not None and not related:
