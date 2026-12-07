@@ -59,6 +59,10 @@ For Compose, place the resulting catalog in the existing private R2 bucket and s
 
 The backend serves the catalog only to the Telegram bot ID recorded in the artifact. Enable inline mode with `/setinline` in BotFather for that bot. Verify a linked account can find a sticker from another chat and an unlinked account sees the membership prompt. Ordinary Telegram messages still use the private chat with the bot.
 
+## Inline document search
+
+Inline mode also finds documents without the model: `@bot ?query` in any chat lists up to eight documents with title, path and link. The leading question mark separates it from sticker search, which stays the default. Results come only from the general scope, whatever drives the user can see, because the chosen result is posted into another chat. The posted message carries the title, path and link but no document text; the snippet is shown only to the person choosing. Inline mode needs `/setinline` in BotFather, as for stickers, and works for linked members only. [Inline documents](../backend/src/api/routers/documents.py)
+
 ## Sign in to agy
 
 The [backend entrypoint](../backend/docker/entrypoint.sh) starts D-Bus and gnome-keyring. The keyring lives in the agy home volume. Stop the backend before starting the interactive container so a single keyring daemon can access the volume during sign-in.

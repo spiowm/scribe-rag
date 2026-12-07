@@ -8,6 +8,7 @@ from src.config import settings
 from src.schemas import (
     ChatRequest,
     ChatResponse,
+    DocumentSearchResponse,
     LinkRequest,
     StickerSearchResponse,
     UserResponse,
@@ -155,6 +156,21 @@ class ApiClient:
             return None
         response.raise_for_status()
         return StickerSearchResponse.model_validate(response.json())
+
+    async def search_documents(
+        self, telegram_id: int, query: str
+    ) -> DocumentSearchResponse | None:
+        """Документи із загального доступу для інлайн-режиму. None — номер
+        ще не підтверджено."""
+        response = await self._client.post(
+            "/documents/inline",
+            json={"telegram_id": telegram_id, "query": query},
+            timeout=3.0,
+        )
+        if response.status_code == 403:
+            return None
+        response.raise_for_status()
+        return DocumentSearchResponse.model_validate(response.json())
 
     async def login_code(self, telegram_id: int) -> str | None:
         """Код входу для MCP. None — людина ще не підтвердила номер."""

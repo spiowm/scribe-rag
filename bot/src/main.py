@@ -15,6 +15,7 @@ from src.handlers import (
     admin,
     chat,
     commands,
+    documents,
     drives,
     onboarding,
     rating,
@@ -35,6 +36,8 @@ dp.include_router(rating.router)
 dp.include_router(admin.router)
 dp.include_router(access.router)
 dp.include_router(drives.router)
+# documents перед stickers: його фільтр за префіксом «?», стікери ловлять решту.
+dp.include_router(documents.router)
 dp.include_router(stickers.router)
 # chat.router останній: у ньому @router.message() ловить усе, що не розібрали вище.
 dp.include_router(chat.router)
