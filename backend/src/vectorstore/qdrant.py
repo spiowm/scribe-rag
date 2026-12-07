@@ -75,6 +75,11 @@ class QdrantRepository:
     # питання, і щоразу по-іншому після reindex — заміри бонусу між прогонами
     # тоді не порівнянні (`research/qdrant-exact/`). Переглянути від ~100 тис. точок.
     EXACT = SearchParams(exact=True)
+    # Найбільша частота назви, за якої для неї ще йде окремий запит. Стала, а
+    # не 4 × limit: інакше MCP з limit 8 відкидав прізвища, які бот з limit 25
+    # бере. У журналі MCP 26 зі 102 викликів із назвами лишались без жодної,
+    # і в трьох векторний топ-8 не мав жодного фрагмента з людиною з питання.
+    RARE_MAX_DF = 100
 
     def __init__(
         self,
@@ -132,7 +137,7 @@ class QdrantRepository:
         points = sorted(results.points, key=ranked, reverse=True)[:limit]
         seen = {point.id for point in points}
 
-        for term in await self._rare_terms(terms or [], limit * 4, allowed):
+        for term in await self._rare_terms(terms or [], self.RARE_MAX_DF, allowed):
             filtered = await self.qdrant_client.query_points(
                 collection_name=self.alias,
                 query=query_vector,
@@ -413,9 +418,11 @@ class QdrantRepository:
         частій витіснити рідку. Він про те, чи є сенс платити за назву
         місцем у контексті. Запит із фільтром повертає щонайбільше limit
         із df тих чанків, що містять слово, тобто показує min(df, limit) / df
-        від усіх згадок. При max_df = 4 * limit це щонайменше чверть — ще
-        пошук. За df 324 («Notion») це 8%, тобто вже просто перетасовка
-        того, що й так знайшлося без фільтра.
+        від усіх згадок. Для бота (limit 25) поріг 100 — це щонайменше
+        чверть, ще пошук. За df 324 («Notion») це 8%, тобто вже просто
+        перетасовка того, що й так знайшлося без фільтра. Для MCP (limit 8)
+        частка менша, але прізвище з df 40–90 часто взагалі не потрапляє у
+        векторний топ, і тоді ці 8 фрагментів — єдині про людину.
 
         Нуль відсікаємо з іншої причини: якщо модель дала форму, якої в базі
         немає, запит із таким фільтром вернув би порожнечу.
