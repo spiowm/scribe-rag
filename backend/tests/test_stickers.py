@@ -243,3 +243,13 @@ def test_names_match_without_apostrophe_and_with_vowel_shift():
     assert ranking.person_match(0, " розкажи про назара дяченка ") == 2
     assert ranking.person_match(1, " розкажи про руслана явора ") == 2
     assert ranking.person_match(1, " а явір ") == 1
+
+
+def test_inline_ranks_sticker_whose_whole_text_is_the_query_first():
+    rows = [
+        {"text_in_image": "Пиво в рот, так пиво в рот"},
+        {"text_in_image": "ТААААК"},
+    ]
+    ranking = StickerRanking(rows, np.zeros((2, 3), dtype=np.float32))
+    ranked, _ = ranking.rank("так", np.zeros(3, dtype=np.float32))
+    assert [idx for _, idx in ranked][:2] == [1, 0]

@@ -6,6 +6,7 @@ import re
 import numpy as np
 
 SEMANTIC_THRESHOLD = 0.60
+EXACT_TEXT_BONUS = 2.5
 
 WORD_RE = re.compile(r"[^\w]+", re.UNICODE)
 
@@ -149,6 +150,14 @@ def normalize_text(text: str) -> str:
     return " ".join(WORD_RE.sub(" ", cleaned).split())
 
 
+_REPEATS = re.compile(r"([^\W\d_])\1+")
+
+
+def squeeze(text: str) -> str:
+    """Розтягнуті слова до звичайних: «таааак» → «так», «ахахаха» лишається."""
+    return _REPEATS.sub(r"\1", text)
+
+
 def swap_keyboard_layout(text: str) -> str:
     """Перетворення тексту між англійською та українською розкладками."""
     has_cyr = any("а" <= ch <= "я" or ch in "іїєґ" for ch in text.lower())
@@ -231,6 +240,7 @@ class StickerRanking:
         self.records = records
         self.vectors = vectors
         self._norm_fields = []
+        self._squeezed_text: list[str] = []
         self._word_sets = []
         self._phon_fields = []
         self._phon_words = []
@@ -269,6 +279,7 @@ class StickerRanking:
                 "emoji": str(r.get("emoji") or ""),
             }
             self._norm_fields.append(nf)
+            self._squeezed_text.append(squeeze(nf["text"]))
             self._word_sets.append(
                 {k: set(v.split()) for k, v in nf.items() if k != "emoji"}
             )
@@ -334,6 +345,10 @@ class StickerRanking:
 
         if not q_norm:
             return score
+
+        # Увесь напис стікера — це і є запит («так», «таааак», «лол»); лише для інлайн-пошуку.
+        if not own_only and self._squeezed_text[idx] == squeeze(q_norm):
+            score += EXACT_TEXT_BONUS
 
         # Точний збіг фрази (для коротких запитів <=3 символи — лише по межі слова)
         if len(q_norm) > 3:
