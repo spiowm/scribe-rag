@@ -31,7 +31,9 @@ def test_inline_documents_use_general_scope_and_group_by_document(monkeypatch):
     monkeypatch.setattr(
         "src.api.dependencies.users.get_user_by_telegram_id",
         AsyncMock(
-            side_effect=lambda db, telegram_id: object() if telegram_id == 123 else None
+            side_effect=lambda db, telegram_id: (
+                SimpleNamespace(id=7) if telegram_id == 123 else None
+            )
         ),
     )
     hits = [
@@ -41,6 +43,8 @@ def test_inline_documents_use_general_scope_and_group_by_document(monkeypatch):
         *[hit(str(i)) for i in range(10)],
     ]
     search = AsyncMock(return_value=hits)
+    record = AsyncMock()
+    monkeypatch.setattr("src.repository.inline_log.record_search", record)
     app = FastAPI()
     app.dependency_overrides[get_db] = lambda: None
     app.include_router(documents.router, dependencies=[Depends(internal_only)])
@@ -79,6 +83,11 @@ def test_inline_documents_use_general_scope_and_group_by_document(monkeypatch):
         assert items[0]["snippet"] == "Як стати фулом кроки"
         assert items[0]["url"] == "https://example.org/a"
         assert len({item["id"] for item in items}) == 8
+        # У журнал іде source_id, а не хеш, який бачить Telegram.
+        user_id, kind, query, offset, _chat, results, _ms = record.await_args.args
+        assert (user_id, kind, query, offset) == (7, "document", "як стати фулом", 0)
+        assert results == ["a", *map(str, range(7))]
+        assert record.await_count == 1
 
         odd = [hit("rel"), hit("blank"), hit("ok")]
         odd[0].chunk.url = "/relative/path"

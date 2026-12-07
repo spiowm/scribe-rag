@@ -9,13 +9,15 @@ import asyncio
 import hashlib
 import logging
 import re
+import time
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from src.api.dependencies import get_user
 from src.ingestion.schemas import GENERAL
 from src.models.user import User
+from src.repository import inline_log
 from src.vectorstore.qdrant import QdrantRepository
 
 logger = logging.getLogger(__name__)
@@ -35,6 +37,7 @@ _MARKUP = re.compile(r"[#*_`>|\[\]]+")
 class DocumentQuery(BaseModel):
     telegram_id: int
     query: str = Field(max_length=256)
+    chat_type: str | None = Field(default=None, max_length=32)
 
 
 class DocumentItem(BaseModel):
@@ -57,12 +60,16 @@ def snippet(text: str) -> str:
 
 @router.post("/inline")
 async def inline_documents(
-    body: DocumentQuery, request: Request, _user: User = Depends(get_user)
+    body: DocumentQuery,
+    request: Request,
+    background: BackgroundTasks,
+    user: User = Depends(get_user),
 ) -> DocumentPage:
     query = body.query.strip()
     if len(query) < MIN_QUERY:
         return DocumentPage(items=[])
     qdrant: QdrantRepository = request.app.state.qdrant
+    started = time.monotonic()
     try:
         async with asyncio.timeout(TIMEOUT):
             hits = await qdrant.search(query, [GENERAL], limit=CHUNKS)
@@ -91,4 +98,14 @@ async def inline_documents(
         )
         if len(items) == DOCUMENTS:
             break
+    background.add_task(
+        inline_log.record_search,
+        user.id,
+        inline_log.DOCUMENT,
+        query,
+        0,
+        body.chat_type,
+        list(items),
+        round((time.monotonic() - started) * 1000),
+    )
     return DocumentPage(items=list(items.values()))

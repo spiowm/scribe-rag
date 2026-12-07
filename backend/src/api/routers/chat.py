@@ -174,6 +174,7 @@ async def process_message_stream(
         )
         getter = asyncio.create_task(events.get())
         pending = {task, getter, media}
+        sent_media: dict | None = None
         try:
             while not task.done():
                 done, _ = await asyncio.wait(
@@ -185,6 +186,7 @@ async def process_message_stream(
                     getter = asyncio.create_task(events.get())
                     pending.add(getter)
                 if media in done and not task.done() and (picked := media.result()):
+                    sent_media = {"type": picked["type"], "id": picked.get("id")}
                     yield json.dumps(picked) + "\n"
 
             media.cancel()
@@ -201,9 +203,12 @@ async def process_message_stream(
             await chats.add_message(db, session.id, "user", request.message)
             # У БД — без позначок: історія йде назад у модель, і вона
             # почала б писати їх сама.
-            answer = await chats.add_message(
-                db, session.id, "assistant", reply, build_record(info, seconds, window)
-            )
+            record = build_record(info, seconds, window)
+            if sent_media is not None:
+                # Яку реакцію людина побачила до відповіді: стікер (file_unique_id)
+                # чи мем (id точки в колекції мемів).
+                record["media"] = sent_media
+            answer = await chats.add_message(db, session.id, "assistant", reply, record)
             shown = await tag_sources(db, reply, drives)
             yield (
                 json.dumps(

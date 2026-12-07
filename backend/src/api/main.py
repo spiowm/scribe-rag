@@ -7,7 +7,16 @@ from google import genai
 from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 
 from src.api.dependencies import internal_only
-from src.api.routers import admin, auth, chat, documents, drives, stickers, sync
+from src.api.routers import (
+    admin,
+    auth,
+    chat,
+    documents,
+    drives,
+    inline,
+    stickers,
+    sync,
+)
 from src.config import settings
 from src.connectors.gdrive import GDriveConnector
 from src.connectors.mongo import MongoConnector
@@ -154,6 +163,7 @@ app.include_router(admin.router, dependencies=internal)
 app.include_router(drives.router, dependencies=internal)
 app.include_router(stickers.router, dependencies=internal)
 app.include_router(documents.router, dependencies=internal)
+app.include_router(inline.router, dependencies=internal)
 
 
 @app.get("/")

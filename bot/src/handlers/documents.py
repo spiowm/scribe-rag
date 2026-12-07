@@ -38,7 +38,7 @@ async def search_documents(query: InlineQuery, api_client: ApiClient, bot: Bot) 
     cache_time = 0
     try:
         page = await api_client.search_documents(
-            query.from_user.id, query.query.removeprefix(PREFIX)
+            query.from_user.id, query.query.removeprefix(PREFIX), query.chat_type
         )
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Пошук документів недоступний (%s)", type(exc).__name__)

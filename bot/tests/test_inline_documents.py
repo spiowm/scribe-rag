@@ -68,6 +68,7 @@ def test_question_mark_searches_documents(monkeypatch):
         assert json.loads(request.content) == {
             "telegram_id": 1,
             "query": "як стати фулом",
+            "chat_type": "group",
         }
         return httpx.Response(
             200,

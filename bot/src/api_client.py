@@ -140,7 +140,12 @@ class ApiClient:
         return data.reply
 
     async def search_stickers(
-        self, telegram_id: int, query: str, offset: int, bot_id: int
+        self,
+        telegram_id: int,
+        query: str,
+        offset: int,
+        bot_id: int,
+        chat_type: str | None = None,
     ) -> StickerSearchResponse | None:
         response = await self._client.post(
             "/stickers/search",
@@ -149,6 +154,7 @@ class ApiClient:
                 "query": query,
                 "offset": offset,
                 "bot_id": bot_id,
+                "chat_type": chat_type,
             },
             timeout=3.0,
         )
@@ -158,19 +164,36 @@ class ApiClient:
         return StickerSearchResponse.model_validate(response.json())
 
     async def search_documents(
-        self, telegram_id: int, query: str
+        self, telegram_id: int, query: str, chat_type: str | None = None
     ) -> DocumentSearchResponse | None:
         """Документи із загального доступу для інлайн-режиму. None — номер
         ще не підтверджено."""
         response = await self._client.post(
             "/documents/inline",
-            json={"telegram_id": telegram_id, "query": query},
+            json={"telegram_id": telegram_id, "query": query, "chat_type": chat_type},
             timeout=3.0,
         )
         if response.status_code == 403:
             return None
         response.raise_for_status()
         return DocumentSearchResponse.model_validate(response.json())
+
+    async def inline_chosen(
+        self, telegram_id: int, kind: str, query: str, result_id: str
+    ) -> None:
+        """Що людина надіслала з інлайн-видачі; лише для журналу."""
+        response = await self._client.post(
+            "/inline/chosen",
+            json={
+                "telegram_id": telegram_id,
+                "kind": kind,
+                "query": query,
+                "result_id": result_id,
+            },
+            timeout=3.0,
+        )
+        if response.status_code != 403:
+            response.raise_for_status()
 
     async def login_code(self, telegram_id: int) -> str | None:
         """Код входу для MCP. None — людина ще не підтвердила номер."""

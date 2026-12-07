@@ -17,7 +17,10 @@ from aiogram.types import Chat, TelegramObject, Update
 
 
 class PrivateOnly(BaseMiddleware):
-    """Пропускає особисті чати та інлайн-запити пошуку стікерів і документів."""
+    """Пропускає особисті чати, інлайн-запити та вибір з інлайн-видачі.
+
+    В інлайн-оновленнях немає чату, а відповідь бачить лише той, хто шукає.
+    """
 
     async def __call__(
         self,
@@ -25,7 +28,9 @@ class PrivateOnly(BaseMiddleware):
         event: TelegramObject,
         data: dict[str, Any],
     ) -> Any:
-        if isinstance(event, Update) and event.inline_query is not None:
+        if isinstance(event, Update) and (
+            event.inline_query is not None or event.chosen_inline_result is not None
+        ):
             return await handler(event, data)
         chat: Chat | None = data.get("event_chat")
         if chat is None or chat.type != ChatType.PRIVATE:

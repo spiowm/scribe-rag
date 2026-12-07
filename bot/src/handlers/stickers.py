@@ -25,7 +25,7 @@ async def search_stickers(query: InlineQuery, api_client: ApiClient, bot: Bot) -
 
     try:
         page = await api_client.search_stickers(
-            query.from_user.id, query.query, offset, bot.id
+            query.from_user.id, query.query, offset, bot.id, query.chat_type
         )
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Пошук стікерів недоступний (%s)", type(exc).__name__)

@@ -63,6 +63,10 @@ The backend serves the catalog only to the Telegram bot ID recorded in the artif
 
 Inline mode also finds documents without the model: `@bot ?query` in any chat lists up to eight documents with title, path and link. The leading question mark separates it from sticker search, which stays the default. Results come only from the general scope, whatever drives the user can see, because the chosen result is posted into another chat. The posted message carries the title, path and link but no document text; the snippet is shown only to the person choosing. Inline mode needs `/setinline` in BotFather, as for stickers, and works for linked members only. [Inline documents](../backend/src/api/routers/documents.py)
 
+## Inline usage log
+
+The backend records every inline result page in `inline_searches`: who searched, sticker or document mode, the query, the chat type and the results in order. Telegram sends a query on almost every keystroke, so a row is a typing state rather than a finished question. With inline feedback on (`/setinlinefeedback` in BotFather, set to 100%), the bot also reports what the person posted; the backend stores it in `inline_choices` with its position in the results. Telegram does not tell the bot which chat a result went to, only its type. Each private reply also keeps the reaction it got (sticker `file_unique_id` or meme ID) under `media` in `messages.run`. `/admin` shows how many people used inline search, how many results they sent, and the queries most often followed by a choice. [Inline log](../backend/src/repository/inline_log.py)
+
 ## Sign in to agy
 
 The [backend entrypoint](../backend/docker/entrypoint.sh) starts D-Bus and gnome-keyring. The keyring lives in the agy home volume. Stop the backend before starting the interactive container so a single keyring daemon can access the volume during sign-in.

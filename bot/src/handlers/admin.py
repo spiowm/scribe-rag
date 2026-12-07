@@ -98,9 +98,22 @@ def render(data: dict) -> str:
         ),
         f"Медіана відповіді: {median:.0f} с" if median else "Медіана відповіді: —",
         f"Оцінки: 👍 {data['likes']} · 👎 {data['dislikes']}",
+        (
+            f"Інлайн: людей {data.get('inline_users', 0)}"
+            f" · надіслали стікерів {data.get('sticker_choices', 0)},"
+            f" документів {data.get('document_choices', 0)}"
+        ),
     ]
     for key, text in (data.get("problems") or {}).items():
         lines.insert(1, f"⚠️ <b>{html.escape(key)}</b>: {html.escape(text)}")
+    if data.get("top_chosen"):
+        lines += ["", "<b>Інлайн: що шукали й надіслали</b>"]
+    for row in data.get("top_chosen") or []:
+        mark = "📄" if row["kind"] == "document" else "🖼"
+        query = html.escape(row["query"][:QUESTION_HEAD] or "без тексту")
+        rank = row.get("median_rank")
+        place = f", місце ~{rank:.0f}" if rank is not None else ""
+        lines.append(f"{mark} {query} — {row['times']}{place}")
     if data["rated"]:
         lines += ["", "<b>Останні оцінки</b>"]
     for row in data["rated"]:
