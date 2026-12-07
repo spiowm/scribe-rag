@@ -36,6 +36,7 @@ def catalog(tmp_path):
     rows[5]["topics"] = ["Sigma Software", "сигма"]
     rows[6]["topics"] = ["сігма"]
     rows[7]["face_people"] = ["Тестецький Остап"]
+    rows[8]["topics"] = ["сігма"]
     vectors = np.eye(len(rows), DIMENSIONS, dtype=np.float32)
     path = tmp_path / "test.npz"
     np.savez(
@@ -72,8 +73,12 @@ def test_auto_sticker_uses_topic_tags_and_declined_surnames(catalog):
     ):
         sticker = index.pick(query, vector.tolist(), ())
         assert sticker is not None and sticker["file_unique_id"] == expected
-        alternate = index.pick(query, vector.tolist(), {expected})
-        assert alternate is None or alternate["file_unique_id"] != expected
+        again = index.pick(query, vector.tolist(), {expected})
+        assert again is not None and again["file_unique_id"] == expected
+
+    two_sigmas = (vectors[6] + vectors[8]).tolist()
+    fresh = index.pick("сігмачад", two_sigmas, {"6"})
+    assert fresh is not None and fresh["file_unique_id"] == "8"
 
     assert (
         index.pick("Що таке CTF?", (0.3 * vectors[3] + vectors[4]).tolist(), ()) is None
@@ -179,7 +184,8 @@ def test_media_shares_query_embedding_and_falls_back_to_photo(catalog, monkeypat
     embed.assert_awaited_once()
     qdrant.query_points.assert_not_awaited()
 
-    assert asyncio.run(repo.pick("Остап Тестчук", 1, 1))["type"] == "meme"
+    embed.return_value = vectors[2].tolist()
+    assert asyncio.run(repo.pick("Питання без стікера", 1, 1))["type"] == "meme"
     qdrant.query_points.assert_awaited_once()
     assert embed.await_count == 2
 

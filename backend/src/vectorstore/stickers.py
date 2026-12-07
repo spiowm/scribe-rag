@@ -145,9 +145,6 @@ class StickerIndex:
         semantic_gate = max(SEMANTIC_THRESHOLD, relative_gate)
         candidates = []
         for pos, idx in enumerate(self._strict):
-            row = ranking.records[idx]
-            if row["file_unique_id"] in recent:
-                continue
             score = float(scores[pos])
             if best_name:
                 if names[pos] == best_name and (
@@ -162,7 +159,14 @@ class StickerIndex:
                 candidates.append((0, score, int(idx)))
         if not candidates:
             return None
-        _, _, idx = max(candidates, key=lambda item: (item[0], item[1]))
+        _, _, idx = max(
+            candidates,
+            key=lambda item: (
+                item[0],
+                ranking.records[item[2]]["file_unique_id"] not in recent,
+                item[1],
+            ),
+        )
         return ranking.records[idx]
 
 
