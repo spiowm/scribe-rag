@@ -17,7 +17,7 @@ from aiogram.types import Chat, TelegramObject, Update
 
 
 class PrivateOnly(BaseMiddleware):
-    """Пропускає особисті чати та інлайн-запити пошуку стікерів."""
+    """Пропускає особисті чати та інлайн-запити пошуку стікерів і документів."""
 
     async def __call__(
         self,
