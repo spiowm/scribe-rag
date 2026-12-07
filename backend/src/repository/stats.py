@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 # Скільки останніх оцінених відповідей показувати.
 RATED_LIMIT = 6
+# Скільки найчастіших інлайн-запитів з вибором показувати.
+TOP_CHOSEN_LIMIT = 5
 
 SUMMARY = text("""
 with bounds as (
@@ -74,11 +76,46 @@ limit :limit
 """)
 
 
+# Інлайн за вікно. Запит приходить на кожну літеру, тож надійна міра — люди
+# й вибори, а не кількість запитів.
+INLINE = text("""
+with since as (select now() - make_interval(days => :days) as at)
+select
+    (select count(distinct user_id) from inline_searches
+      where created_at >= (select at from since)) as inline_users,
+    (select count(*) from inline_choices
+      where kind = 'sticker' and created_at >= (select at from since))
+        as sticker_choices,
+    (select count(*) from inline_choices
+      where kind = 'document' and created_at >= (select at from since))
+        as document_choices
+""")
+
+# Запити, після яких людина щось надіслала, — найчастіші.
+TOP_CHOSEN = text("""
+select kind, query, count(*) as times,
+       percentile_cont(0.5) within group (order by rank) as median_rank
+from inline_choices
+where created_at >= now() - make_interval(days => :days)
+group by kind, query
+order by times desc, max(id) desc
+limit :limit
+""")
+
+
 async def overview(db: AsyncSession, days: int = 7) -> dict:
     summary = (await db.execute(SUMMARY, {"days": days})).mappings().one()
     rated = (await db.execute(RATED, {"limit": RATED_LIMIT})).mappings().all()
+    inline = (await db.execute(INLINE, {"days": days})).mappings().one()
+    chosen = (
+        (await db.execute(TOP_CHOSEN, {"days": days, "limit": TOP_CHOSEN_LIMIT}))
+        .mappings()
+        .all()
+    )
     return {
         "days": days,
         **dict(summary),
+        **dict(inline),
         "rated": [dict(row) for row in rated],
+        "top_chosen": [dict(row) for row in chosen],
     }
