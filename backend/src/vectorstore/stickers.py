@@ -13,6 +13,7 @@ from src.config import settings
 from src.connectors.r2 import presigned_get
 from src.vectorstore.sticker_ranking import (
     SEMANTIC_THRESHOLD,
+    SYNONYM_GROUPS,
     StickerRanking,
     normalize_text,
     swap_keyboard_layout,
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 DIMENSIONS = 3072
 PAGE_SIZE = 30
 QUERY_TIMEOUT = 2.5
+TAGGED_TOPIC_FLOOR = 0.50
 
 
 def query_vector(values: list[float]) -> np.ndarray:
@@ -128,22 +130,40 @@ class StickerIndex:
         normalized = f" {normalize_text(query)} "
         names = [ranking.person_match(i, normalized) for i in self._strict]
         best_name = max(names)
-        threshold = SEMANTIC_THRESHOLD
-        if not best_name:
-            spread = float(scores.std())
-            if not spread:
-                return None
-            # Як у доборі мемів, поріг виразності порівнює результат з його корпусом.
-            threshold = max(SEMANTIC_THRESHOLD, float(scores.mean()) + 3.0 * spread)
-        for pos in np.argsort(-scores, kind="stable"):
-            if best_name and names[pos] != best_name:
+        query_words = set(normalized.split())
+        name_only = len(normalized.split()) == best_name
+        aliases = {
+            term
+            for group in SYNONYM_GROUPS
+            if query_words.intersection(group)
+            for term in group
+        }
+        # Тематичний тег дозволяє врахувати сильний відносний збіг короткого запиту.
+        spread = float(scores.std())
+        relative_gate = float(scores.mean()) + 3.0 * spread
+        tagged_gate = min(SEMANTIC_THRESHOLD, max(TAGGED_TOPIC_FLOOR, relative_gate))
+        semantic_gate = max(SEMANTIC_THRESHOLD, relative_gate)
+        candidates = []
+        for pos, idx in enumerate(self._strict):
+            row = ranking.records[idx]
+            if row["file_unique_id"] in recent:
                 continue
-            if scores[pos] < threshold:
-                break
-            row = ranking.records[self._strict[pos]]
-            if row["file_unique_id"] not in recent:
-                return row
-        return None
+            score = float(scores[pos])
+            if best_name:
+                if names[pos] == best_name and (
+                    name_only or score >= SEMANTIC_THRESHOLD
+                ):
+                    candidates.append((3, score, int(idx)))
+            elif (
+                topic := ranking.topic_match(idx, normalized, aliases)
+            ) and score >= tagged_gate:
+                candidates.append((topic, score, int(idx)))
+            elif not aliases and spread and score >= semantic_gate:
+                candidates.append((0, score, int(idx)))
+        if not candidates:
+            return None
+        _, _, idx = max(candidates, key=lambda item: (item[0], item[1]))
+        return ranking.records[idx]
 
 
 async def load_sticker_index() -> StickerIndex | None:

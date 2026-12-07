@@ -32,6 +32,10 @@ def catalog(tmp_path):
     rows[0].update(people=["Тестчук Остап"], face_people=["Тестчук Остап"])
     rows[1].update(people=["Тестчук Лада"], face_people=["Тестчук Лада"])
     rows[2]["standalone_score"] = 2
+    rows[3]["topics"] = ["BEST CTF"]
+    rows[5]["topics"] = ["Sigma Software", "сигма"]
+    rows[6]["topics"] = ["сігма"]
+    rows[7]["face_people"] = ["Тестецький Остап"]
     vectors = np.eye(len(rows), DIMENSIONS, dtype=np.float32)
     path = tmp_path / "test.npz"
     np.savez(
@@ -51,6 +55,29 @@ def test_snapshot_rejects_other_bot_or_model(catalog):
         StickerIndex.load(path, MODEL, "other_bot")
     with pytest.raises(ValueError, match="Модель"):
         StickerIndex.load(path, "other-model", "demo_bot")
+
+
+def test_auto_sticker_uses_topic_tags_and_declined_surnames(catalog):
+    path, vectors = catalog
+    index = StickerIndex.load(path, MODEL, "demo_bot")
+    for query, vector, expected in (
+        ("стф", 0.57 * vectors[3] + 0.68 * vectors[4] + 0.46 * vectors[11], "3"),
+        ("сігмачад", 0.70 * vectors[5] + 0.62 * vectors[6] + 0.35 * vectors[11], "6"),
+        ("як зв’язатися з Sigma Software", vectors[5] + vectors[6], "5"),
+        (
+            "розкажи про тестецького остапа",
+            0.61 * vectors[7] + 0.69 * vectors[4] + 0.37 * vectors[11],
+            "7",
+        ),
+    ):
+        sticker = index.pick(query, vector.tolist(), ())
+        assert sticker is not None and sticker["file_unique_id"] == expected
+        alternate = index.pick(query, vector.tolist(), {expected})
+        assert alternate is None or alternate["file_unique_id"] != expected
+
+    assert (
+        index.pick("Що таке CTF?", (0.3 * vectors[3] + vectors[4]).tolist(), ()) is None
+    )
 
 
 def test_inline_search_requires_linked_user_and_internal_token(catalog, monkeypatch):
@@ -159,7 +186,10 @@ def test_media_shares_query_embedding_and_falls_back_to_photo(catalog, monkeypat
 
     # Згадка імені без тематичного збігу та інший бот залишають фото-меми.
     embed.return_value = vectors[1].tolist()
-    assert asyncio.run(repo.pick("Остап Тестчук", 3, 1))["type"] == "meme"
+    assert (
+        asyncio.run(repo.pick("Що написав Остап Тестчук у листі?", 3, 1))["type"]
+        == "meme"
+    )
     embed.return_value = vectors[0].tolist()
     assert asyncio.run(repo.pick("Остап Тестчук", 4, 2))["type"] == "meme"
 

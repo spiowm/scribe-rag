@@ -27,7 +27,7 @@ SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("фі", "fee", "внесок", "трежар", "treasurer"),
     ("бтв", "btw"),
     ("хакатон", "hack", "hackathon", "хацкатон"),
-    ("ctf", "сітіеф", "ктф"),
+    ("ctf", "сітіеф", "ктф", "стф"),
     ("борд", "board"),
     ("вейн", "vein"),
     ("берн", "burn"),
@@ -173,10 +173,12 @@ def expand_query_tokens(tokens: list[str]) -> list[list[str]]:
 
 
 def _surname_forms(surname: str) -> set[str]:
-    """Називний і поширені форми орудного відмінка прізвища."""
+    """Називний і поширені форми орудного та родового відмінків прізвища."""
     surname = surname.lower()
+    forms = {surname}
     if surname.endswith(("ий", "ій")):
         inflected = surname[:-2] + "им"
+        forms.add(surname[:-2] + "ого")
     elif surname.endswith("а"):
         inflected = surname[:-1] + ("ею" if surname[-2:-1] in "жчшщ" else "ою")
     elif surname.endswith("я"):
@@ -186,8 +188,11 @@ def _surname_forms(surname: str) -> set[str]:
     elif surname.endswith("й"):
         inflected = surname[:-1] + "єм"
     else:
-        inflected = surname.removesuffix("о") + "ом"
-    return {normalize_text(surname), normalize_text(inflected)}
+        stem = surname.removesuffix("о")
+        inflected = stem + "ом"
+        forms.add(stem + "а")
+    forms.add(inflected)
+    return {normalize_text(form) for form in forms}
 
 
 def _term_matches(hay: str, hay_words: set[str], term: str) -> float:
@@ -217,6 +222,7 @@ class StickerRanking:
         self._phon_fields = []
         self._phon_words = []
         self._face_names = []
+        self._topic_tags: list[set[str]] = []
         parsed_names: dict[str, tuple[set[str], str]] = {}
         for r in self.records:
             face_names = []
@@ -229,14 +235,16 @@ class StickerRanking:
                     )
                 face_names.append(parsed_names[name])
             self._face_names.append(face_names)
+            topics = r.get("topics") or []
+            self._topic_tags.append(
+                {normalize_text(str(topic)).removeprefix("best ") for topic in topics}
+            )
             nf = {
                 "text": normalize_text(str(r.get("text_in_image") or "")),
                 "situations": normalize_text(
                     " ".join(str(x) for x in (r.get("situations") or []))
                 ),
-                "topics": normalize_text(
-                    " ".join(str(x) for x in (r.get("topics") or []))
-                ),
+                "topics": normalize_text(" ".join(str(x) for x in topics)),
                 "people": normalize_text(
                     " ".join(str(x) for x in (r.get("people") or []))
                 ),
@@ -382,6 +390,12 @@ class StickerRanking:
                     return 2
                 match = 1
         return match
+
+    def topic_match(self, idx: int, query: str, aliases: set[str]) -> int:
+        tags = self._topic_tags[idx]
+        if any(" " in tag and f" {tag} " in query for tag in tags):
+            return 2
+        return int(bool(tags & aliases))
 
     def rank(
         self, raw_query: str, vector: np.ndarray
