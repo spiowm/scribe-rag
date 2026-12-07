@@ -11,6 +11,11 @@
 		}
 	],
 	"settings": {
+		"[json]": {
+			"editor.defaultFormatter": "vscode.json-language-features",
+			"editor.formatOnSave": true
+		},
+		"json.format.keepLines": true,
 		"python-envs.pythonProjects": [
 			{
 				"path": "backend",
