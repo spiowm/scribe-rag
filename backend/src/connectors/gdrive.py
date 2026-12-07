@@ -30,6 +30,8 @@ class GDriveConnector:
     FILES_URL = "https://www.googleapis.com/drive/v3/files"
     DRIVES_URL = "https://www.googleapis.com/drive/v3/drives"
     DOCS_URL = "https://docs.googleapis.com/v1/documents"
+    SHEETS_URL = "https://sheets.googleapis.com/v4/spreadsheets"
+    SHEETS_BATCH = 20
     SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
     FOLDER = "application/vnd.google-apps.folder"
     SHORTCUT = "application/vnd.google-apps.shortcut"
@@ -396,6 +398,38 @@ class GDriveConnector:
             f"{self.DOCS_URL}/{file_id}", params=params
         )
         return response.json()
+
+    async def sheet_values(self, file_id: str) -> list[tuple[str, list[list[str]]]]:
+        """Аркуші Google Sheets через Sheets API: назва й рядки, як їх видно в таблиці.
+
+        Для таблиць, які Drive не експортує в xlsx понад 10 МБ
+        (`exportSizeLimitExceeded`): значень там небагато, а розмір дають
+        картинки чи форматування. Кольорів і об'єднаних клітинок тут немає.
+        Аркуші-діаграми пропускаються: діапазону значень у них немає.
+        """
+        meta = await self._get_with_retry(
+            f"{self.SHEETS_URL}/{file_id}",
+            params={"fields": "sheets/properties(title,sheetType)"},
+        )
+        titles = [
+            s["properties"]["title"]
+            for s in meta.json().get("sheets", [])
+            if s["properties"].get("sheetType", "GRID") == "GRID"
+        ]
+        if not titles:
+            return []
+        # Діапазони йдуть у рядку запиту: кирилична назва в URL — це 6 байт на
+        # літеру, тож аркуші йдуть пачками, щоб не впертися в довжину URL.
+        out: list[tuple[str, list[list[str]]]] = []
+        for i in range(0, len(titles), self.SHEETS_BATCH):
+            batch = titles[i : i + self.SHEETS_BATCH]
+            response = await self._get_with_retry(
+                f"{self.SHEETS_URL}/{file_id}/values:batchGet",
+                params={"ranges": ["'" + t.replace("'", "''") + "'" for t in batch]},
+            )
+            ranges = response.json().get("valueRanges", [])
+            out += [(t, r.get("values", [])) for t, r in zip(batch, ranges)]
+        return out
 
     async def close(self) -> None:
         await self._client.aclose()

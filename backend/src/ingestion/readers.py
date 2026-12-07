@@ -20,7 +20,7 @@ from src.ingestion.extractors import (
     ppt_text,
     pptx_text,
 )
-from src.ingestion.sheets import sheet_text, xls_text
+from src.ingestion.sheets import sheet_text, values_xlsx, xls_text
 
 PDF = "application/pdf"
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -58,6 +58,10 @@ class Reader:
     # Google Doc: кілька вкладок читаються через Docs API (`doc_tabs`), бо
     # експорт губить їхні назви. Документ з однією вкладкою — експортом, як був.
     tabs: bool = False
+    # Google Sheets понад ліміт експорту — значеннями через Sheets API. Інший
+    # тип експорту тут не рятує: CSV віддає лише перший аркуш, а ods так само
+    # великий. На проді 07.12.2026 так щосинку падали 2 таблиці.
+    sheets_api: bool = False
 
     def blob_mime(self, mime: str) -> str:
         """Тип байтів, які дістануться читачу, — він же йде в OCR."""
@@ -73,9 +77,14 @@ class Reader:
         try:
             return await gdrive.export(file_id, self.export_as)
         except httpx.HTTPStatusError as e:
-            if not (self.export_fallback and _too_large(e.response)):
+            if not _too_large(e.response):
                 raise
-            return await gdrive.export(file_id, self.export_fallback)
+            if self.export_fallback:
+                return await gdrive.export(file_id, self.export_fallback)
+            if self.sheets_api:
+                values = await gdrive.sheet_values(file_id)
+                return await asyncio.to_thread(values_xlsx, values)
+            raise
 
     async def read(self, blob: bytes) -> tuple[str, int]:
         return await asyncio.to_thread(self.extract, blob)
@@ -95,7 +104,7 @@ READERS: dict[str, Reader] = {
     DOCX: Reader(export_as=None, extract=docx_text),
     XLSX: Reader(export_as=None, extract=sheet_text),
     # xlsx, а не CSV: CSV-експорт віддає лише перший аркуш.
-    GSHEET: Reader(export_as=XLSX, extract=sheet_text),
+    GSHEET: Reader(export_as=XLSX, extract=sheet_text, sheets_api=True),
     DOC: Reader(export_as=None, extract=doc_text),
     XLS: Reader(export_as=None, extract=xls_text),
     PPT: Reader(export_as=None, extract=ppt_text),

@@ -17,7 +17,8 @@ from datetime import date, datetime, time
 from typing import Literal
 
 import xlrd
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 from src.ingestion.sheet_colors import colored_lines
 
@@ -172,6 +173,34 @@ def sheet_text(blob: bytes) -> tuple[str, int]:
     finally:
         wb.close()
     return text, 0
+
+
+def values_xlsx(sheets: Iterable[tuple[str, Sequence[Sequence[str]]]]) -> bytes:
+    """Книга з голих значень аркушів (Sheets API), щоб її прочитав `sheet_text`.
+
+    openpyxl не приймає в назві аркуша `[]:*?/\\`, керівних символів і понад
+    31 знак (як і експорт Drive), тож назва чиститься й обрізається. Керівні
+    символи в клітинці він теж не пише, а текст з `=` на початку («=)»)
+    вважав би формулою без значення, і клітинка читалась би порожньою.
+    Без жодного аркуша книгу не зберегти, тож тоді лишається порожній.
+    """
+    wb = Workbook()
+    default = wb.active
+    for title, rows in sheets:
+        name = ILLEGAL_CHARACTERS_RE.sub(" ", title)
+        name = "".join(" " if c in "[]:*?/\\" else c for c in name).strip()[:31]
+        ws = wb.create_sheet(name.strip() or "Аркуш")
+        for r, row in enumerate(rows, start=1):
+            for c, value in enumerate(row, start=1):
+                if value in ("", None):
+                    continue
+                cell = ws.cell(r, c, ILLEGAL_CHARACTERS_RE.sub(" ", str(value)))
+                cell.data_type = "s"
+    if len(wb.worksheets) > 1:
+        wb.remove(default)  # pyright: ignore[reportArgumentType]
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
 
 
 def _xls_value(cell: xlrd.sheet.Cell, datemode: Literal[0, 1]):
