@@ -44,7 +44,7 @@ The backend syncs Notion and Drive and then refreshes drive permissions on its o
 
 ## Sticker catalog
 
-The optional sticker catalog enables inline search for linked BEST members and lets the bot send a relevant sticker while it generates a private-chat reply. Inline search uses all cataloged stickers. Automatic selection uses stickers with `standalone_score == 3` and falls back to relevant photo memes. If neither has a strong match, the bot sends the regular reply alone.
+The optional sticker catalog enables inline search for linked BEST members and lets the bot send a relevant sticker while it generates a private-chat reply. Inline search uses all cataloged stickers. Automatic selection offers a model stickers with `standalone_score == 3` and the closest photo memes, so every private reply gets a reaction (details below).
 
 Build the catalog from the prepared data and Gemini cache in the `best-stickers` project. Set `--env-file` to a protected file with the target bot token. Telegram file IDs are specific to that bot. [Telegram Bot API](https://core.telegram.org/bots/api#sending-files)
 
@@ -55,7 +55,7 @@ uv run python -m best_stickers.export_sticker_snapshot \
   --output /path/to/stickers.npz
 ```
 
-For Compose, place the resulting catalog in the existing private R2 bucket and set `STICKERS_INDEX_R2_KEY` to its object key. For host development, set `STICKERS_INDEX_PATH` to the local file instead. Set `TELEGRAM_BOT_USERNAME` to the target bot username in the backend environment. The backend validates the username and model at startup. Restart it to load a new catalog or clear the setting to disable sticker search and automatic selection.
+For Compose, place the resulting catalog in the existing private R2 bucket and set `STICKERS_INDEX_R2_KEY` to its object key. For host development, set `STICKERS_INDEX_PATH` to the local file instead. Set `TELEGRAM_BOT_USERNAME` to the target bot username in the backend environment. The backend validates the username and model at startup. Restart it to load a new catalog or clear the setting to disable sticker search and automatic selection. Automatic selection asks `STICKER_PICKER_MODEL` (default `gemini-3.8-flash`, thinking level `STICKER_PICKER_THINKING`, default `low`) to choose one sticker or photo meme from about 50 candidates through the Gemini API, roughly 5k input tokens per message; `STICKER_PICKER_BACKUP_MODEL` (default `gemini-3.5-flash` with `minimal` thinking) starts at the same time, and its choice is used when the main model has not answered within 4.5 seconds. When both fail or take longer than 7 seconds, the similarity formula is used, and when it finds nothing, a generic reaction sticker is sent, so every private reply gets a reaction. Set `STICKER_PICKER_MODEL` to an empty value to use only the formula.
 
 The backend serves the catalog only to the Telegram bot ID recorded in the artifact. Enable inline mode with `/setinline` in BotFather for that bot. Verify a linked account can find a sticker from another chat and an unlinked account sees the membership prompt. Ordinary Telegram messages still use the private chat with the bot.
 

@@ -67,8 +67,15 @@ async def check(client: genai.Client) -> dict[str, str]:
                 )
         except Exception as exc:  # noqa: BLE001 — перевірка не валить застосунок
             problems["AGY_MODEL"] = f"agy models не відповів: {exc!r}"[:300]
-    for key in ("GEMINI_LLM_MODEL", "GEMINI_EMBEDDING_MODEL"):
+    for key in (
+        "GEMINI_LLM_MODEL",
+        "GEMINI_EMBEDDING_MODEL",
+        "STICKER_PICKER_MODEL",
+        "STICKER_PICKER_BACKUP_MODEL",
+    ):
         name = getattr(settings, key)
+        if not name:
+            continue
         try:
             await client.aio.models.get(model=name)
         except Exception as exc:  # noqa: BLE001

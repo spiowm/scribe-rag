@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from src.api.dependencies import get_db, internal_only
 from src.api.routers import stickers
 from src.config import settings
+from src.vectorstore import media_picker
 from src.vectorstore.memes import MemeRepository
 from src.vectorstore.sticker_ranking import StickerRanking
 from src.vectorstore.stickers import DIMENSIONS, StickerIndex, load_sticker_index
@@ -38,6 +39,7 @@ def catalog(tmp_path):
     rows[6]["topics"] = ["сігма"]
     rows[7]["face_people"] = ["Тестецький Остап"]
     rows[8]["topics"] = ["сігма"]
+    rows[9]["situations"] = ["слухаю", "розказуй"]
     vectors = np.eye(len(rows), DIMENSIONS, dtype=np.float32)
     path = tmp_path / "test.npz"
     np.savez(
@@ -285,3 +287,76 @@ def test_inline_ranks_sticker_whose_whole_text_is_the_query_first():
     ranking = StickerRanking(rows, np.zeros((2, 3), dtype=np.float32))
     ranked, _ = ranking.rank("так", np.zeros(3, dtype=np.float32))
     assert [idx for _, idx in ranked][:2] == [1, 0]
+
+
+def test_model_pool_finds_people_by_any_name_form(catalog):
+    path, vectors = catalog
+    index = StickerIndex.load(path, MODEL, "demo_bot")
+    sections = dict(index.candidates("фанфік про тестчуків", vectors[20].tolist(), ()))
+    people = {r["file_unique_id"] for r in sections["Стікери зі згаданими людьми"]}
+    topical = {r["file_unique_id"] for r in sections["Стікери за темою"]}
+    assert {"0", "1"} <= people | topical
+    # Щойно показаний стікер у пул не потрапляє.
+    sections = dict(index.candidates("тестчук", vectors[0].tolist(), {"0"}))
+    assert all(r["file_unique_id"] != "0" for rows in sections.values() for r in rows)
+
+
+def test_model_choice_covers_memes_and_falls_back_to_formula(catalog, monkeypatch):
+    path, vectors = catalog
+    index = StickerIndex.load(path, MODEL, "demo_bot")
+    points = SimpleNamespace(
+        points=[SimpleNamespace(id=i, score=0.1, payload={}) for i in range(50, 62)]
+    )
+    qdrant = SimpleNamespace(query_points=AsyncMock(return_value=points))
+    embed = AsyncMock(return_value=vectors[0].tolist())
+    monkeypatch.setattr(
+        "src.vectorstore.memes.presigned_get", lambda *args, **kwargs: "url"
+    )
+    picker = SimpleNamespace(choose=AsyncMock())
+    repo = MemeRepository(
+        qdrant, "memes", SimpleNamespace(aget_query_embedding=embed), index, picker
+    )
+    repo.total = len(points.points)
+
+    async def last_option(question, sections):
+        return sum(len(rows) for _, rows in sections) - 1
+
+    picker.choose.side_effect = last_option
+    assert asyncio.run(repo.pick("Остап Тестчук", 1, 1))["type"] == "meme"
+
+    # Відмова чи збій моделі не лишає без реакції: працює формула,
+    # а без її збігу — загальна реакція.
+    picker.choose.side_effect = None
+    picker.choose.return_value = None
+    assert asyncio.run(repo.pick("Остап Тестчук", 2, 1)) == {
+        "type": "sticker",
+        "file_id": "bot-file-0",
+    }
+    picker.choose.side_effect = RuntimeError("fixture")
+    assert asyncio.run(repo.pick("Остап Тестчук", 3, 1)) == {
+        "type": "sticker",
+        "file_id": "bot-file-0",
+    }
+    # Однакова схожість з усіма: формулі нема на що спертися.
+    embed.return_value = vectors.sum(axis=0).tolist()
+    assert asyncio.run(repo.pick("питання без збігу", 4, 1)) == {
+        "type": "sticker",
+        "file_id": "bot-file-9",
+    }
+
+
+def test_backup_model_answers_when_primary_is_late(monkeypatch):
+    async def generate_content(model, contents, config):
+        if model == "slow":
+            await asyncio.sleep(5)
+        return SimpleNamespace(text=json.dumps({"pick": {"slow": 0, "fast": 1}[model]}))
+
+    client = SimpleNamespace(
+        aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+    )
+    monkeypatch.setattr(media_picker, "PRIMARY_WAIT", 0.05)
+    sections = [("Стікери", ["перший", "другий"])]
+    late = media_picker.MediaPicker(client, [("slow", "low"), ("fast", "minimal")])
+    assert asyncio.run(late.choose("питання", sections)) == 1
+    quick = media_picker.MediaPicker(client, [("fast", "low"), ("slow", "low")])
+    assert asyncio.run(quick.choose("питання", sections)) == 1

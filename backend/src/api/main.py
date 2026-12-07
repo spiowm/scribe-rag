@@ -16,6 +16,7 @@ from src.db import engine
 from src.generation import agy_cleanup, models_check
 from src.generation.chain import RagChain
 from src.ingestion import autosync
+from src.vectorstore.media_picker import MediaPicker
 from src.vectorstore.memes import MemeRepository
 from src.vectorstore.qdrant import QdrantRepository
 from src.vectorstore.stickers import load_sticker_index
@@ -61,11 +62,29 @@ async def lifespan(app: FastAPI):
     )
     await app.state.qdrant.ensure_collection()
 
+    app.state.gemini = genai.Client(api_key=settings.GEMINI_API_KEY)
+
     app.state.memes = MemeRepository(
         client=app.state.qdrant.qdrant_client,
         collection=settings.QDRANT_MEMES_COLLECTION,
         embedding_model=embedding_model,
         stickers=app.state.stickers,
+        picker=MediaPicker(
+            app.state.gemini,
+            [
+                (model, thinking)
+                for model, thinking in (
+                    (settings.STICKER_PICKER_MODEL, settings.STICKER_PICKER_THINKING),
+                    (
+                        settings.STICKER_PICKER_BACKUP_MODEL,
+                        settings.STICKER_PICKER_BACKUP_THINKING,
+                    ),
+                )
+                if model
+            ],
+        )
+        if settings.STICKER_PICKER_MODEL
+        else None,
     )
     await app.state.memes.warm()
 
@@ -76,8 +95,6 @@ async def lifespan(app: FastAPI):
     )
 
     app.state.gdrive = GDriveConnector(settings.GOOGLE_DRIVE_CREDENTIALS)
-
-    app.state.gemini = genai.Client(api_key=settings.GEMINI_API_KEY)
 
     app.state.rag_chain = RagChain(
         client=app.state.gemini,

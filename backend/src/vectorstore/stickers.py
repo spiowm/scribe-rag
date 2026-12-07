@@ -1,6 +1,8 @@
 import asyncio
 import json
 import logging
+import random
+import re
 from collections.abc import Awaitable, Callable, Collection
 from io import BytesIO
 from pathlib import Path
@@ -30,6 +32,33 @@ LEXICAL_WEIGHT = 2.2
 TOPIC_WEIGHT = 0.9
 PICK_GATE = 4.3
 FRESH_MARGIN = 1.0
+# Пул для мовної моделі: найближчі за змістом і лексикою, стікери згаданих
+# людей і сталий набір загальних реакцій на випадок, коли теми немає.
+POOL_TOPICAL = 15
+POOL_LEXICAL = 8
+POOL_PER_PERSON = 4
+POOL_PEOPLE = 12
+POOL_GENERIC = 15
+# Перша ситуація стікера, з якою він годиться як реакція на будь-яке питання.
+# Без «я подумаю», «ну хз»: так бот виглядав би таким, що не знає відповіді.
+GENERIC_SITUATIONS = (
+    "слухаю",
+    "у роздумах",
+    "заставляє задуматись",
+    "думаю",
+    "щось в цьому",
+    "зацікавило",
+    "цікаво",
+    "зараз все буде",
+    "зараз розберуся",
+    "ого",
+    "nice",
+    "валідно",
+    "ревізор",
+    "actually",
+    "дуже добре",
+)
+NAME_ENDING = re.compile(r"(ий|ій|ая|а|я|о|е|й|ь)$")
 
 
 def query_vector(values: list[float]) -> np.ndarray:
@@ -50,6 +79,33 @@ class StickerIndex:
             [i for i, row in enumerate(records) if row["standalone_score"] == 3],
             dtype=np.intp,
         )
+        # Основа кожного слова імені → люди → їхні стікери. Основа ловить
+        # будь-яку форму: «панчуків», «Панчука». Однофамільці тут не шкода:
+        # модель просто не обере зайвого.
+        self._people: dict[str, dict[str, list[int]]] = {}
+        for idx in self._strict:
+            for person in records[idx].get("people") or []:
+                for word in normalize_text(person).split():
+                    stem = NAME_ENDING.sub("", word)
+                    if len(stem) >= 4:
+                        group = self._people.setdefault(stem, {})
+                        group.setdefault(person, []).append(int(idx))
+        self._generic: list[int] = []
+        texts = set()
+        for idx in sorted(
+            self._strict, key=lambda i: -(records[i].get("pack_uses") or 0)
+        ):
+            situations = records[idx].get("situations") or []
+            text = normalize_text(records[idx].get("text_in_image") or "")
+            if (
+                situations
+                and situations[0].lower().startswith(GENERIC_SITUATIONS)
+                and text not in texts
+            ):
+                self._generic.append(int(idx))
+                texts.add(text)
+            if len(self._generic) == POOL_GENERIC:
+                break
 
     @classmethod
     def load(
@@ -176,6 +232,62 @@ class StickerIndex:
             ),
         )
         return ranking.records[idx]
+
+    def generic(self, recent: Collection[int | str]) -> dict | None:
+        """Загальна реакція, ще не показана юзеру, якщо така є."""
+        rows = [self._ranking.records[i] for i in self._generic]
+        fresh = [r for r in rows if r["file_unique_id"] not in recent]
+        return random.choice(fresh or rows) if rows else None
+
+    def candidates(
+        self, query: str, vector: list[float], recent: Collection[int | str]
+    ) -> list[tuple[str, list[dict]]]:
+        """Розділи пулу для мовної моделі, без щойно показаних стікерів."""
+        ranking = self._ranking
+        qv = query_vector(vector)
+        cos = ranking.vectors @ qv
+        topical = self._strict[np.argsort(-cos[self._strict])[:POOL_TOPICAL]]
+        ranked, _ = ranking.rank(query, qv)
+        lexical = [i for _, i in ranked if ranking.records[i]["standalone_score"] == 3][
+            :POOL_LEXICAL
+        ]
+        taken = {int(i) for i in topical} | set(lexical)
+        words = normalize_text(query).split()
+        people: list[int] = []
+        for stem, persons in self._people.items():
+            if any(w.startswith(stem) and len(w) - len(stem) <= 4 for w in words):
+                for idxs in persons.values():
+                    rest = [i for i in dict.fromkeys(idxs) if i not in taken]
+                    people += sorted(rest, key=lambda i: -cos[i])[:POOL_PER_PERSON]
+        people = sorted(set(people), key=lambda i: -cos[i])[:POOL_PEOPLE]
+
+        sections, used = [], set()
+        for title, idxs in (
+            ("Стікери за темою", [int(i) for i in topical] + lexical),
+            ("Стікери зі згаданими людьми", people),
+            ("Загальні реакції", self._generic),
+        ):
+            rows = []
+            for idx in idxs:
+                record = ranking.records[idx]
+                if idx in used or record["file_unique_id"] in recent:
+                    continue
+                used.add(idx)
+                rows.append(record)
+            sections.append((title, rows))
+        return sections
+
+
+def describe(record: dict) -> str:
+    """Опис стікера для мовної моделі."""
+    parts = [
+        f"стікер | текст: {record.get('text_in_image') or '-'}",
+        f"ситуації: {', '.join(record.get('situations') or [])}",
+        f"жарт: {record.get('joke') or ''}",
+    ]
+    if record.get("people"):
+        parts.append(f"на фото: {', '.join(record['people'])}")
+    return " | ".join(parts)
 
 
 async def load_sticker_index() -> StickerIndex | None:
