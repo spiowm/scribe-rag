@@ -142,7 +142,10 @@ def to_phonetic(text: str) -> str:
 
 def normalize_text(text: str) -> str:
     """Нормалізація тексту для стійкого до регістру й апострофів пошуку."""
-    cleaned = text.lower().replace("’", "'").replace("ʼ", "'").replace("`", "'")
+    # Апостроф часто пропускають: «д'яченко» і «дяченко» мають збігатися.
+    cleaned = text.lower()
+    for apostrophe in "'’ʼ`":
+        cleaned = cleaned.replace(apostrophe, "")
     return " ".join(WORD_RE.sub(" ", cleaned).split())
 
 
@@ -192,7 +195,17 @@ def _surname_forms(surname: str) -> set[str]:
         inflected = stem + "ом"
         forms.add(stem + "а")
     forms.add(inflected)
+    # Чергування і → о в закритому складі: Явір → Явора, Федорів → Федорова.
+    if len(surname) > 3 and surname[-2] == "і" and surname[-1] not in "аеиіїоуюяйь":
+        stem = surname[:-2] + "о" + surname[-1]
+        forms.update((stem + "а", stem + "ом", stem + "у", stem + "им"))
     return {normalize_text(form) for form in forms}
+
+
+def _given_stem(name: str) -> str:
+    """Ім'я без кінцевої голосної, щоб збігалися непрямі відмінки."""
+    stem = name.rstrip("аяоейь") if len(name) > 3 else name
+    return stem if len(stem) >= 3 else name
 
 
 def _term_matches(hay: str, hay_words: set[str], term: str) -> float:
@@ -231,7 +244,7 @@ class StickerRanking:
                     surname, _, given_name = name.partition(" ")
                     parsed_names[name] = (
                         _surname_forms(surname),
-                        normalize_text(given_name),
+                        _given_stem(normalize_text(given_name)),
                     )
                 face_names.append(parsed_names[name])
             self._face_names.append(face_names)
@@ -386,7 +399,8 @@ class StickerRanking:
         match = 0
         for surnames, given_name in self._face_names[idx]:
             if any(f" {surname} " in query for surname in surnames):
-                if given_name and f" {given_name} " in query:
+                # Основа імені покриває відмінки: «назар» → «назара», «павл» → «павлом».
+                if given_name and f" {given_name}" in query:
                     return 2
                 match = 1
         return match

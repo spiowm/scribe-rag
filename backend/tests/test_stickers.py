@@ -12,6 +12,7 @@ from src.api.dependencies import get_db, internal_only
 from src.api.routers import stickers
 from src.config import settings
 from src.vectorstore.memes import MemeRepository
+from src.vectorstore.sticker_ranking import StickerRanking
 from src.vectorstore.stickers import DIMENSIONS, StickerIndex, load_sticker_index
 
 MODEL = "gemini-embedding-2"
@@ -217,3 +218,11 @@ def test_optional_sticker_catalog_failure_does_not_stop_startup(monkeypatch):
     monkeypatch.setattr(settings, "STICKERS_INDEX_R2_KEY", "test-key")
     monkeypatch.setattr("src.vectorstore.stickers.presigned_get", broken_signer)
     assert asyncio.run(load_sticker_index()) is None
+
+
+def test_names_match_without_apostrophe_and_with_vowel_shift():
+    rows = [{"face_people": ["Д'яченко Назар"]}, {"face_people": ["Явір Руслан"]}]
+    ranking = StickerRanking(rows, np.zeros((2, 3), dtype=np.float32))
+    assert ranking.person_match(0, " розкажи про назара дяченка ") == 2
+    assert ranking.person_match(1, " розкажи про руслана явора ") == 2
+    assert ranking.person_match(1, " а явір ") == 1
