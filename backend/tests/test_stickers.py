@@ -245,6 +245,14 @@ def test_names_match_without_apostrophe_and_with_vowel_shift():
     assert ranking.person_match(1, " а явір ") == 1
 
 
+def test_given_name_stem_does_not_match_longer_words():
+    rows = [{"face_people": ["Петренко Марко"]}, {"face_people": ["Петренко Матвій"]}]
+    ranking = StickerRanking(rows, np.zeros((2, 3), dtype=np.float32))
+    assert ranking.person_match(0, " петренко про маркетинг ") == 1
+    assert ranking.person_match(0, " петренко з марком ") == 2
+    assert ranking.person_match(1, " матвія петренка ") == 2
+
+
 def test_inline_ranks_sticker_whose_whole_text_is_the_query_first():
     rows = [
         {"text_in_image": "Пиво в рот, так пиво в рот"},

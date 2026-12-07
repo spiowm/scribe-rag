@@ -213,7 +213,7 @@ def _surname_forms(surname: str) -> set[str]:
 
 def _given_stem(name: str) -> str:
     """Ім'я без кінцевої голосної, щоб збігалися непрямі відмінки."""
-    stem = name.rstrip("аяоейь") if len(name) > 3 else name
+    stem = name[:-1] if len(name) > 3 and name[-1] in "аяоейь" else name
     return stem if len(stem) >= 3 else name
 
 
@@ -428,8 +428,9 @@ class StickerRanking:
         match = 0
         for surnames, given_name in self._face_names[idx]:
             if any(f" {surname} " in query for surname in surnames):
-                # Основа імені покриває відмінки: «назар» → «назара», «павл» → «павлом».
-                if given_name and f" {given_name}" in query:
+                # Основа імені з коротким закінченням: «назар» → «назара», «павл» → «павлом»,
+                # але не «марк» → «маркетинг».
+                if given_name and re.search(rf" {re.escape(given_name)}\w{{0,3}} ", query):
                     return 2
                 match = 1
         return match
