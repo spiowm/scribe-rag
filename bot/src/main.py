@@ -10,14 +10,23 @@ from aiogram.types import (
 
 from src.api_client import ApiClient
 from src.config import settings
-from src.handlers import access, admin, chat, commands, drives, onboarding, rating
+from src.handlers import (
+    access,
+    admin,
+    chat,
+    commands,
+    drives,
+    onboarding,
+    rating,
+    stickers,
+)
 from src.private_only import PrivateOnly
 
 logging.basicConfig(level=logging.INFO)
 
 bot = Bot(token=settings.BOT_TOKEN)
 dp = Dispatcher()
-# До всіх роутерів: у групах і каналах бот мовчить.
+# У групах і каналах доступний лише інлайн-пошук.
 dp.update.outer_middleware(PrivateOnly())
 
 dp.include_router(commands.router)
@@ -26,6 +35,7 @@ dp.include_router(rating.router)
 dp.include_router(admin.router)
 dp.include_router(access.router)
 dp.include_router(drives.router)
+dp.include_router(stickers.router)
 # chat.router останній: у ньому @router.message() ловить усе, що не розібрали вище.
 dp.include_router(chat.router)
 

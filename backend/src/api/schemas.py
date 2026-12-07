@@ -18,6 +18,7 @@ class SyncResponse(BaseModel):
 class ChatRequest(BaseModel):
     telegram_id: int
     message: str
+    bot_id: int | None = None
 
 
 class ChatResponse(BaseModel):

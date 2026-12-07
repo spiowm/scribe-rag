@@ -1,4 +1,4 @@
-"""Бот працює лише в особистих чатах.
+"""Команди й повідомлення бот обробляє лише в особистих чатах.
 
 У групі відповідь бачать усі учасники: код входу MCP з /mcp_login@бот дав би
 будь-кому з чату вхід від імені того, хто його попросив, а відповіді показали б
@@ -13,16 +13,11 @@ from typing import Any
 from aiogram import BaseMiddleware
 from aiogram.dispatcher.event.bases import UNHANDLED
 from aiogram.enums import ChatType
-from aiogram.types import Chat, TelegramObject
+from aiogram.types import Chat, TelegramObject, Update
 
 
 class PrivateOnly(BaseMiddleware):
-    """Outer-middleware для `dp.update`: пропускає лише оновлення з особистих чатів.
-
-    Чат бере `UserContextMiddleware` диспетчера, який стоїть раніше в ланцюжку.
-    Оновлення без чату (інлайн-запити, кнопки під інлайн-повідомленнями) теж
-    відкидаються: бот їх не обробляє, а звідки вони, не видно.
-    """
+    """Пропускає особисті чати та інлайн-запити пошуку стікерів."""
 
     async def __call__(
         self,
@@ -30,6 +25,8 @@ class PrivateOnly(BaseMiddleware):
         event: TelegramObject,
         data: dict[str, Any],
     ) -> Any:
+        if isinstance(event, Update) and event.inline_query is not None:
+            return await handler(event, data)
         chat: Chat | None = data.get("event_chat")
         if chat is None or chat.type != ChatType.PRIVATE:
             return UNHANDLED

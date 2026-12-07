@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import time
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -21,6 +22,7 @@ router = APIRouter(
     prefix="/chat",
     tags=["Chat"],
 )
+logger = logging.getLogger(__name__)
 
 # Один запит на юзера за раз. Без цього два повідомлення, надіслані поспіль,
 # читають однакову історію й пишуть пари впереміш: заміряно, що відповідь на
@@ -30,6 +32,22 @@ BUSY: dict[int, float] = {}
 # Страховка від зависання: якщо запит упав так, що finally не спрацював,
 # юзер не мусить лишитись заблокованим назавжди.
 BUSY_TTL = 300.0
+# Медіа надсилається, лише поки відповідь ще готується (на проді від ~10 с),
+# тож ліміт покриває вектор запиту й вибір моделлю з запасом на формулу.
+MEDIA_TIMEOUT = 10.0
+
+
+async def pick_media(
+    memes: MemeRepository, text: str, user_id: int, bot_id: int | None
+) -> dict | None:
+    try:
+        async with asyncio.timeout(MEDIA_TIMEOUT):
+            return await memes.pick(text, user_id, bot_id)
+    except TimeoutError:
+        return None
+    except Exception as exc:
+        logger.warning("Не вдалося підібрати медіа (%s)", type(exc).__name__)
+        return None
 
 
 def take_slot(user_id: int) -> None:
@@ -151,58 +169,63 @@ async def process_message_stream(
 
     async def stream():
         task = asyncio.create_task(run())
-        meme = await memes.pick(request.message, user.id)
-        if meme:
-            yield json.dumps({"type": "meme", **meme}) + "\n"
+        media = asyncio.create_task(
+            pick_media(memes, request.message, user.id, request.bot_id)
+        )
+        getter = asyncio.create_task(events.get())
+        pending = {task, getter, media}
         try:
-            while True:
-                getter = asyncio.create_task(events.get())
+            while not task.done():
                 done, _ = await asyncio.wait(
-                    {getter, task}, return_when=asyncio.FIRST_COMPLETED
+                    pending, return_when=asyncio.FIRST_COMPLETED
                 )
+                pending.difference_update(done)
                 if getter in done:
                     yield json.dumps({"type": "status", "text": getter.result()}) + "\n"
-                    continue
+                    getter = asyncio.create_task(events.get())
+                    pending.add(getter)
+                if media in done and not task.done() and (picked := media.result()):
+                    yield json.dumps(picked) + "\n"
+
+            media.cancel()
+            if getter.done():
+                yield json.dumps({"type": "status", "text": getter.result()}) + "\n"
+            else:
                 getter.cancel()
-                # задача завершилась: віддаємо все, що ще лежить у черзі, і відповідь
-                while not events.empty():
-                    yield (
-                        json.dumps({"type": "status", "text": events.get_nowait()})
-                        + "\n"
-                    )
-                reply, info = task.result()
-                seconds = time.monotonic() - started
-                await chats.add_message(db, session.id, "user", request.message)
-                # У БД — без позначок: історія йде назад у модель, і вона
-                # почала б писати їх сама.
-                answer = await chats.add_message(
-                    db,
-                    session.id,
-                    "assistant",
-                    reply,
-                    build_record(info, seconds, window),
-                )
-                shown = await tag_sources(db, reply, drives)
+            while not events.empty():
                 yield (
-                    json.dumps(
-                        {
-                            "type": "reply",
-                            # id потрібен боту, щоб кнопки оцінки знали, що оцінюють
-                            "message_id": answer.id,
-                            "text": build_tools_block(info)
-                            + shown
-                            + hint
-                            + build_footer(info, seconds, window),
-                        }
-                    )
-                    + "\n"
+                    json.dumps({"type": "status", "text": events.get_nowait()}) + "\n"
                 )
-                return
+            reply, info = task.result()
+            seconds = time.monotonic() - started
+            await chats.add_message(db, session.id, "user", request.message)
+            # У БД — без позначок: історія йде назад у модель, і вона
+            # почала б писати їх сама.
+            answer = await chats.add_message(
+                db, session.id, "assistant", reply, build_record(info, seconds, window)
+            )
+            shown = await tag_sources(db, reply, drives)
+            yield (
+                json.dumps(
+                    {
+                        "type": "reply",
+                        # id потрібен боту, щоб кнопки оцінки знали, що оцінюють
+                        "message_id": answer.id,
+                        "text": build_tools_block(info)
+                        + shown
+                        + hint
+                        + build_footer(info, seconds, window),
+                    }
+                )
+                + "\n"
+            )
         except Exception as exc:  # noqa: BLE001
-            task.cancel()
             yield json.dumps({"type": "error", "text": str(exc)}) + "\n"
         finally:
             free_slot(user.id)
+            for pending_task in (media, getter, task):
+                pending_task.cancel()
+            await asyncio.gather(media, getter, task, return_exceptions=True)
 
     return StreamingResponse(stream(), media_type="application/x-ndjson")
 

@@ -1,10 +1,19 @@
 import asyncio
 
+import pytest
+
 from src.config import settings
 from src.generation import models_check
 
 # дефолту в конфігу немає, тож модель для тестів задається тут
 AGY_MODEL = "gemini-3.8-flash-low"
+
+
+@pytest.fixture(autouse=True)
+def no_media_models(monkeypatch):
+    # Моделі вибору медіа перевіряє окремий тест.
+    monkeypatch.setattr(settings, "STICKER_PICKER_MODEL", "")
+    monkeypatch.setattr(settings, "STICKER_PICKER_BACKUP_MODEL", "")
 
 
 class FakeModels:
@@ -61,6 +70,14 @@ def test_missing_ocr_model_reported_without_blocking_chat(monkeypatch):
     problems = run(monkeypatch, {AGY_MODEL}, {settings.GEMINI_EMBEDDING_MODEL})
     assert set(problems) == {"GEMINI_LLM_MODEL"}
     assert models_check.agy_missing() is None
+
+
+def test_media_picker_models_are_checked(monkeypatch):
+    monkeypatch.setattr(settings, "STICKER_PICKER_MODEL", "picker-main")
+    monkeypatch.setattr(settings, "STICKER_PICKER_BACKUP_MODEL", "picker-backup")
+    known = {settings.GEMINI_LLM_MODEL, settings.GEMINI_EMBEDDING_MODEL, "picker-main"}
+    problems = run(monkeypatch, {AGY_MODEL}, known)
+    assert set(problems) == {"STICKER_PICKER_BACKUP_MODEL"}
 
 
 # Вивід `agy models`: перший рядок — статус, далі «id<TAB>назва».
