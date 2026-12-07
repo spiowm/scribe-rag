@@ -23,12 +23,13 @@ from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 from qdrant_client import AsyncQdrantClient
 
 from src.connectors.r2 import presigned_get
+from src.vectorstore.sticker_ranking import SEMANTIC_THRESHOLD
 from src.vectorstore.stickers import StickerIndex
 
 logger = logging.getLogger(__name__)
 
 # Наскільки мем має вистрибувати над середнім, щоб вважатись влучним.
-# Нижче цього беремо випадковий — мем їде завжди.
+# Старий режим без каталогу стікерів дозволяє випадкові фото-меми.
 GATE = 3.0
 # Скільки останніх мемів юзера пам'ятаємо, щоб не повторюватись одразу.
 RECENT = 20
@@ -111,9 +112,14 @@ class MemeRepository:
         if not sd:
             return None
 
-        # Ворота вирішують не «мем чи ні», а «влучний чи просто випадковий»:
-        # правильного мема під питання не існує, а випадковий сам собою заходить.
-        related = [point for point in points if (point.score - mu) / sd >= GATE]
+        related = [
+            point
+            for point in points
+            if (point.score - mu) / sd >= GATE
+            and (stickers is None or point.score >= SEMANTIC_THRESHOLD)
+        ]
+        if stickers is not None and not related:
+            return None
 
         # Порядок уступок, від кращого до гіршого. Повтор влучного стоїть вище
         # за свіжий випадковий: на вузькій темі влучних буває два-три, вони

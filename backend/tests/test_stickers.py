@@ -157,7 +157,10 @@ def test_media_shares_query_embedding_and_falls_back_to_photo(catalog, monkeypat
     index = StickerIndex.load(path, MODEL, "demo_bot")
     photo = SimpleNamespace(id=55, score=0.8, payload={})
     points = SimpleNamespace(
-        points=[photo, SimpleNamespace(id=56, score=0.1, payload={})]
+        points=[
+            photo,
+            *[SimpleNamespace(id=i, score=0.1, payload={}) for i in range(56, 70)],
+        ]
     )
     qdrant = SimpleNamespace(query_points=AsyncMock(return_value=points))
     embed = AsyncMock(return_value=((vectors[0] + vectors[1]) / np.sqrt(2)).tolist())
@@ -167,7 +170,7 @@ def test_media_shares_query_embedding_and_falls_back_to_photo(catalog, monkeypat
     repo = MemeRepository(
         qdrant, "memes", SimpleNamespace(aget_query_embedding=embed), index
     )
-    repo.total = 2
+    repo.total = len(points.points)
 
     assert asyncio.run(repo.pick("Остап Тестчук", 1, 1)) == {
         "type": "sticker",
@@ -192,6 +195,12 @@ def test_media_shares_query_embedding_and_falls_back_to_photo(catalog, monkeypat
     )
     embed.return_value = vectors[0].tolist()
     assert asyncio.run(repo.pick("Остап Тестчук", 4, 2))["type"] == "meme"
+
+    # Фото-підстановка припустима за сильного, а не лише відносно найкращого збігу.
+    photo.score = 0.55
+    embed.return_value = vectors[2].tolist()
+    assert asyncio.run(repo.pick("Питання без стікера", 5, 1)) is None
+    assert asyncio.run(repo.pick("Те саме без каталогу", 5, 2))["type"] == "meme"
 
 
 def test_optional_sticker_catalog_failure_does_not_stop_startup(monkeypatch):
