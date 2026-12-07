@@ -12,9 +12,9 @@ import numpy as np
 from src.config import settings
 from src.connectors.r2 import presigned_get
 from src.vectorstore.sticker_ranking import (
-    SEMANTIC_THRESHOLD,
     SYNONYM_GROUPS,
     StickerRanking,
+    expand_query_tokens,
     normalize_text,
     swap_keyboard_layout,
 )
@@ -23,7 +23,13 @@ logger = logging.getLogger(__name__)
 DIMENSIONS = 3072
 PAGE_SIZE = 30
 QUERY_TIMEOUT = 2.5
-TAGGED_TOPIC_FLOOR = 0.50
+# Ваги автодобору підібрано логістичною регресією на 371 реальному запиті
+# з оцінками релевантності; оцінка — z-міра косинусу плюс зважені збіги.
+PERSON_WEIGHT = 4.0
+LEXICAL_WEIGHT = 2.2
+TOPIC_WEIGHT = 0.9
+PICK_GATE = 4.3
+FRESH_MARGIN = 1.0
 
 
 def query_vector(values: list[float]) -> np.ndarray:
@@ -127,44 +133,46 @@ class StickerIndex:
             return None
         ranking = self._ranking
         scores = (ranking.vectors @ query_vector(vector))[self._strict]
-        normalized = f" {normalize_text(query)} "
-        names = [ranking.person_match(i, normalized) for i in self._strict]
-        best_name = max(names)
-        query_words = set(normalized.split())
-        name_only = len(normalized.split()) == best_name
+        spread = float(scores.std())
+        if not spread:
+            return None
+        # Відносна близькість: довгі запити мають вищий фон косинусу.
+        relative = (scores - float(scores.mean())) / spread
+        q_norm = normalize_text(query)
+        normalized = f" {q_norm} "
+        tokens = [t for t in q_norm.split() if len(t) >= 2] or (
+            [q_norm] if q_norm else []
+        )
+        expanded = expand_query_tokens(tokens)
         aliases = {
             term
             for group in SYNONYM_GROUPS
-            if query_words.intersection(group)
+            if set(normalized.split()).intersection(group)
             for term in group
         }
-        # Тематичний тег дозволяє врахувати сильний відносний збіг короткого запиту.
-        spread = float(scores.std())
-        relative_gate = float(scores.mean()) + 3.0 * spread
-        tagged_gate = min(SEMANTIC_THRESHOLD, max(TAGGED_TOPIC_FLOOR, relative_gate))
-        semantic_gate = max(SEMANTIC_THRESHOLD, relative_gate)
+        names = [ranking.person_match(idx, normalized) for idx in self._strict]
+        # Повний збіг імені відсікає однофамільців.
+        best_name = max(names)
         candidates = []
         for pos, idx in enumerate(self._strict):
-            score = float(scores[pos])
-            if best_name:
-                if names[pos] == best_name and (
-                    name_only or score >= SEMANTIC_THRESHOLD
-                ):
-                    candidates.append((3, score, int(idx)))
-            elif (
-                topic := ranking.topic_match(idx, normalized, aliases)
-            ) and score >= tagged_gate:
-                candidates.append((topic, score, int(idx)))
-            elif not aliases and spread and score >= semantic_gate:
-                candidates.append((0, score, int(idx)))
+            evidence = (
+                float(relative[pos])
+                + PERSON_WEIGHT * names[pos] * (names[pos] == best_name)
+                + LEXICAL_WEIGHT
+                * ranking.lexical_score(idx, query, q_norm, expanded, own_only=True)
+                + TOPIC_WEIGHT * ranking.topic_match(idx, normalized, aliases)
+            )
+            if evidence >= PICK_GATE:
+                candidates.append((evidence, int(idx)))
         if not candidates:
             return None
-        _, _, idx = max(
-            candidates,
+        # Ще не показаний стікер має перевагу лише серед майже рівних за оцінкою.
+        top = max(evidence for evidence, _ in candidates)
+        _, idx = max(
+            (item for item in candidates if item[0] >= top - FRESH_MARGIN),
             key=lambda item: (
+                ranking.records[item[1]]["file_unique_id"] not in recent,
                 item[0],
-                ranking.records[item[2]]["file_unique_id"] not in recent,
-                item[1],
             ),
         )
         return ranking.records[idx]

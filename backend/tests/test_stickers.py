@@ -59,31 +59,47 @@ def test_snapshot_rejects_other_bot_or_model(catalog):
         StickerIndex.load(path, "other-model", "demo_bot")
 
 
-def test_auto_sticker_uses_topic_tags_and_declined_surnames(catalog):
-    path, vectors = catalog
-    index = StickerIndex.load(path, MODEL, "demo_bot")
-    for query, vector, expected in (
-        ("стф", 0.57 * vectors[3] + 0.68 * vectors[4] + 0.46 * vectors[11], "3"),
-        ("сігмачад", 0.70 * vectors[5] + 0.62 * vectors[6] + 0.35 * vectors[11], "6"),
-        ("як зв’язатися з Sigma Software", vectors[5] + vectors[6], "5"),
-        (
-            "розкажи про тестецького остапа",
-            0.61 * vectors[7] + 0.69 * vectors[4] + 0.37 * vectors[11],
-            "7",
-        ),
-    ):
-        sticker = index.pick(query, vector.tolist(), ())
-        assert sticker is not None and sticker["file_unique_id"] == expected
-        again = index.pick(query, vector.tolist(), {expected})
-        assert again is not None and again["file_unique_id"] == expected
+def test_auto_sticker_weighs_similarity_names_and_tags():
+    rng = np.random.default_rng(7)
+    rows = [
+        {"file_unique_id": str(i), "file_id": f"f{i}", "standalone_score": 3}
+        for i in range(300)
+    ]
+    rows[0]["face_people"] = ["Тестецький Остап"]
+    rows[1]["topics"] = ["BEST CTF"]
+    rows[2]["topics"] = rows[3]["topics"] = ["сігма"]
+    vectors = rng.normal(size=(len(rows), DIMENSIONS)).astype(np.float32)
+    vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+    index = StickerIndex(rows, vectors, 1)
 
-    two_sigmas = (vectors[6] + vectors[8]).tolist()
-    fresh = index.pick("сігмачад", two_sigmas, {"6"})
-    assert fresh is not None and fresh["file_unique_id"] == "8"
+    def near(**weights):
+        query = rng.normal(size=DIMENSIONS)
+        query /= np.linalg.norm(query)
+        for idx, weight in weights.items():
+            query += weight * vectors[int(idx.removeprefix("s"))]
+        return query.tolist()
 
-    assert (
-        index.pick("Що таке CTF?", (0.3 * vectors[3] + vectors[4]).tolist(), ()) is None
-    )
+    def picked(query, vector, recent=()):
+        sticker = index.pick(query, vector, recent)
+        return sticker and sticker["file_unique_id"]
+
+    # Сама схожість має різко виділятися серед каталогу.
+    assert picked("питання", near(s5=0.15)) == "5"
+    assert picked("питання", near(s5=0.03)) is None
+    # Прізвище у відмінку додає вагу помірно схожому стікеру з обличчям.
+    person = near(s0=0.03)
+    assert picked("розкажи про тестецького остапа", person) == "0"
+    assert picked("розкажи про цю людину", person) is None
+    # Тематичний тег і синонім «стф» → CTF підсилюють середню схожість.
+    tagged = near(s1=0.075)
+    assert picked("стф", tagged) == "1"
+    assert picked("питання", tagged) is None
+    # Серед кількох влучних перевага за ще не показаним, повтор лише як запас.
+    sigmas = near(s2=0.1, s3=0.1)
+    first = picked("сігмачад", sigmas)
+    assert first in {"2", "3"}
+    assert picked("сігмачад", sigmas, {first}) == ({"2", "3"} - {first}).pop()
+    assert picked("сігмачад", sigmas, {"2", "3"}) in {"2", "3"}
 
 
 def test_inline_search_requires_linked_user_and_internal_token(catalog, monkeypatch):
@@ -194,12 +210,13 @@ def test_media_shares_query_embedding_and_falls_back_to_photo(catalog, monkeypat
     embed.return_value = vectors[2].tolist()
     assert asyncio.run(repo.pick("питання", 2, 1))["type"] == "meme"
 
-    # Згадка імені без тематичного збігу та інший бот залишають фото-меми.
+    # Повне ім'я переважає однофамільця навіть зі схожішим вектором.
     embed.return_value = vectors[1].tolist()
-    assert (
-        asyncio.run(repo.pick("Що написав Остап Тестчук у листі?", 3, 1))["type"]
-        == "meme"
-    )
+    assert asyncio.run(repo.pick("Що написав Остап Тестчук у листі?", 3, 1)) == {
+        "type": "sticker",
+        "file_id": "bot-file-0",
+    }
+    # Інший бот залишає фото-меми.
     embed.return_value = vectors[0].tolist()
     assert asyncio.run(repo.pick("Остап Тестчук", 4, 2))["type"] == "meme"
 

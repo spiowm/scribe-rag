@@ -316,13 +316,15 @@ class StickerRanking:
             layer += 1
         return order
 
-    def _lexical_score(
+    def lexical_score(
         self,
         idx: int,
         raw_query: str,
         q_norm: str,
         expanded_tokens: list[list[str]],
+        own_only: bool = False,
     ) -> float:
+        """Лексична оцінка; own_only лишає поля самого стікера без тегів і паку."""
         fields = self._norm_fields[idx]
         words = self._word_sets[idx]
         score = 0.0
@@ -341,7 +343,7 @@ class StickerRanking:
                 score += 0.95
             elif q_norm in fields["people"]:
                 score += 0.90
-            elif q_norm in fields["pack"]:
+            elif q_norm in fields["pack"] and not own_only:
                 score += 0.70
         else:
             if q_norm in words["text"]:
@@ -350,7 +352,7 @@ class StickerRanking:
                 score += 0.95
             elif q_norm in words["people"]:
                 score += 0.90
-            elif q_norm in words["pack"]:
+            elif q_norm in words["pack"] and not own_only:
                 score += 0.70
 
         if expanded_tokens:
@@ -363,6 +365,12 @@ class StickerRanking:
                 ("vibe", 0.50),
                 ("joke", 0.35),
             )
+            if own_only:
+                field_weights = tuple(
+                    (name, weight)
+                    for name, weight in field_weights
+                    if name not in ("topics", "pack", "vibe")
+                )
             phon_fields = self._phon_fields[idx]
             phon_words = self._phon_words[idx]
             phon_weights = (
@@ -372,6 +380,12 @@ class StickerRanking:
                 ("situations", 0.65),
                 ("topics", 0.45),
             )
+            if own_only:
+                phon_weights = tuple(
+                    (name, weight)
+                    for name, weight in phon_weights
+                    if name not in ("topics", "pack")
+                )
             token_hits = 0.0
             for alts in expanded_tokens:
                 best_tok = 0.0
@@ -430,7 +444,7 @@ class StickerRanking:
 
         for idx, rec in enumerate(self.records):
             st_score = int(rec.get("standalone_score", 1))
-            lex = self._lexical_score(idx, raw_query, q_norm, expanded_tokens)
+            lex = self.lexical_score(idx, raw_query, q_norm, expanded_tokens)
             person_match = self.person_match(idx, name_query)
             sem = max(0.0, float(cosines[idx]))
             recency = float(rec.get("recency", 0.5))
