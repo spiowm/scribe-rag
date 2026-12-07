@@ -36,6 +36,10 @@ class Pending:
     client_id: str
     params: AuthorizationParams
     expires_at: float
+    # Назва, яку клієнт сам вказав при реєстрації (DCR): показується на
+    # сторінці входу поруч із хостом перенаправлення, щоб людина бачила, кому
+    # віддає доступ.
+    client_name: str | None = None
 
 
 class ScribeOAuthProvider(
@@ -78,7 +82,7 @@ class ScribeOAuthProvider(
     ) -> str:
         pending_id = secrets.token_urlsafe(32)
         self.pending[pending_id] = Pending(
-            client.client_id, params, time.time() + PENDING_TTL
+            client.client_id, params, time.time() + PENDING_TTL, client.client_name
         )
         return f"{self.login_url}?pending={pending_id}"
 
