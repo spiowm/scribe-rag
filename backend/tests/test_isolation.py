@@ -16,7 +16,7 @@ from qdrant_client.http.models import DeleteAlias, DeleteAliasOperation
 from src.config import settings
 from src.ingestion.schemas import GENERAL
 from src.repository import documents
-from src.vectorstore.qdrant import QdrantRepository
+from src.vectorstore.qdrant import QdrantRepository, rare_terms
 
 DRIVE = "BTW_DRIVE"
 SECRET = "кодовеслово"
@@ -114,7 +114,8 @@ def test_rare_term_path_is_filtered_too(repo):
 def test_rare_term_counted_only_in_allowed(repo):
     """У дозволеному слово рідкісне (1), у закритому — ні: рахунок не протікає."""
     allowed = repo._scope_filter([GENERAL])
-    assert asyncio.run(repo._rare_terms([SECRET], 1, allowed)) == [SECRET]
+    counted = rare_terms(repo.qdrant_client, repo.alias, [SECRET], [allowed], 1)
+    assert asyncio.run(counted) == [SECRET]
 
 
 def test_drive_member_sees_both(repo):
