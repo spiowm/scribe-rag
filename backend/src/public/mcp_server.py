@@ -26,7 +26,9 @@ logger = logging.getLogger(__name__)
 # Клієнти MCP тримають результати в контексті всю розмову, а Claude Code
 # відкидає відповідь інструмента понад ~25 тис. токенів. Із заміру: 37 тис.
 # символів пройшло, 64 тис. — ні; фрагмент у середньому ~1 360 символів.
-LIMITS = Limits(search=8, document_part=30_000)
+# Фрагмент листа розсилки — до 3,4 тис. символів (медіана 1,1 тис.), тож
+# 10 фрагментів — щонайбільше ~34 тис.
+LIMITS = Limits(search=8, document_part=30_000, mail_chunks=10)
 
 
 async def list_tools(_ctx, _params) -> types.ListToolsResult:
@@ -75,7 +77,9 @@ WHO_AM_I = types.Tool(
 
 def _attrs(**values) -> str:
     return " ".join(
-        f'{k}="{html.escape(str(v), quote=True)}"' for k, v in values.items() if v
+        f'{k}="{html.escape(str(v), quote=True)}"'
+        for k, v in values.items()
+        if v is not None and v != ""
     )
 
 
@@ -111,6 +115,31 @@ def search_as_text(results: list[dict]) -> str:
         # Фрагменти одного документа не обовʼязково сусідні — розрив позначено.
         body = "\n\n[…]\n\n".join(_fragment(item) for item in items)
         blocks.append(f"<document {head}>\n{body}\n</document>")
+    return "\n\n".join(blocks)
+
+
+def mail_as_text(result: dict) -> str:
+    """Листи розсилки в тегах <letter>: дата, автор і відповіді — атрибутами."""
+    results = result["results"]
+    if not results:
+        return ""
+    blocks = []
+    if "total" in result:
+        blocks.append(
+            f"Листів у періоді: {result['total']}, показано {len(results)} найновіших."
+        )
+    for index, item in enumerate(results, 1):
+        head = _attrs(
+            index=index,
+            title=item["title"],
+            url=item["url"],
+            date=item["date"],
+            author=item["author"],
+            replies=item["replies"],
+            attachments=item.get("attachments"),
+            source_id=item["source_id"],
+        )
+        blocks.append(f"<letter {head}>\n{item['text']}\n</letter>")
     return "\n\n".join(blocks)
 
 
@@ -202,6 +231,8 @@ async def call_tool(ctx, params) -> types.CallToolResult:
     ms = round((time.monotonic() - started) * 1000)
     if params.name == "search_knowledge_base" and "results" in result:
         text = search_as_text(result["results"]) or "Нічого не знайдено."
+    elif params.name == "search_mail" and "results" in result:
+        text = mail_as_text(result) or "Нічого не знайдено."
     elif params.name == "get_document" and "text" in result:
         text = document_as_text(result, args.get("source_id", ""))
     else:

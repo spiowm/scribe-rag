@@ -50,7 +50,7 @@ flowchart LR
 
 The Telegram bot streams answers from the backend, which runs the answer model and executes its tool calls. MCP clients bring their own model and call the same tools through the OAuth-protected MCP service.
 
-During sync, the backend extracts content from Notion and Google Drive, stores the text in PostgreSQL, splits it into chunks, embeds them with Gemini and indexes them in Qdrant. PostgreSQL also keeps Telegram chat history, linked user accounts and MCP OAuth data. MongoDB holds the read-only member directory.
+During sync, the backend extracts content from Notion and Google Drive, stores the text in PostgreSQL, splits it into chunks, embeds them with Gemini and indexes them in Qdrant. The archive of the members' mailing list is imported once from a Google Takeout: every message goes to PostgreSQL, and the first message of each thread is embedded into a separate collection. [Mailing-list archive](docs/deployment.md#mailing-list-archive) PostgreSQL also keeps Telegram chat history, linked user accounts and MCP OAuth data. MongoDB holds the read-only member directory.
 
 Search in Telegram and MCP uses the drives available to the member. The Telegram command `/drives` shows their drive access, and `/help` lists the bot's commands. The bot answers only in private chats and ignores groups and channels, so replies and MCP sign-in codes stay with the member who asked. Disable group joining for the bot in BotFather with `/setjoingroups`.
 
@@ -66,7 +66,8 @@ The answer model in Telegram and MCP clients call the same read-only tools. [Too
 | Tool | What it does |
 | --- | --- |
 | `search_knowledge_base` | Semantic search over Notion and Drive, plus exact matching of rare names |
-| `get_document` | Reads a whole document in parts when search fragments are not enough |
+| `search_mail` | Searches the mailing-list archive with an optional period, or lists a period's newest threads |
+| `get_document` | Reads a whole document or mailing-list thread in parts when search fragments are not enough |
 | `find_person` | Member profile by name, surname or Telegram username |
 | `find_by_position` | Who holds or held a position, current and past |
 | `query_members` | Counts and groups members by status, family, mentor or intake date |

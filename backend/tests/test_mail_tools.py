@@ -1,0 +1,163 @@
+"""Архів розсилки: `search_mail` і тред у `get_document`."""
+
+import asyncio
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
+import pytest
+
+from src.generation import agy_protocol, tools
+from src.ingestion import mail
+from src.ingestion.chunker import Chunker
+from src.public.mcp_server import mail_as_text
+from src.vectorstore.mail import Letter
+
+THREAD = "1771234567890"
+
+
+def letter(**kw):
+    base = dict(
+        message_id="m1@x",
+        thread_id=THREAD,
+        date=datetime(2025, 3, 9, 23, 30, tzinfo=UTC),  # уже 10.03 за Києвом
+        from_name="Іван Вигадко",
+        from_email="ivan@example.com",
+        subject="[МВ] Запрошення",
+        text="Запрошуємо на Motivational Weekend. " * 3,
+        attachments=["Програма.pdf"],
+    )
+    return SimpleNamespace(**{**base, **kw})
+
+
+@pytest.mark.parametrize(
+    ("value", "end", "expected"),
+    [
+        ("2019", False, "2019-01-01"),
+        ("2019", True, "2020-01-01"),
+        ("2019-12", True, "2020-01-01"),
+        ("2019-09", False, "2019-09-01"),
+        ("2019-09-15", True, "2019-09-16"),
+    ],
+)
+def test_period_edges_are_kyiv_days(value, end, expected):
+    edge = tools.period_edge(value, end)
+    assert edge is not None
+    assert edge.date().isoformat() == expected
+    assert edge.utcoffset() is not None
+    assert tools.period_edge(" ", end) is None
+
+
+@pytest.mark.parametrize(
+    "value", ["вересень 2019", "2019-13", "2019-02-30", "2019-00", "2019-01-00"]
+)
+def test_bad_period_is_an_error_for_the_model(value):
+    with pytest.raises(ValueError, match="2019-09-15"):
+        tools.period_edge(value, False)
+
+
+class FakeSession:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+@pytest.fixture
+def session(monkeypatch):
+    monkeypatch.setattr(tools, "async_session_maker", FakeSession)
+
+
+def mail_payload(message_id="m1@x", chunk=0):
+    nodes = mail.letter_nodes(letter(message_id=message_id), Chunker())
+    return {"text": nodes[chunk].text, **nodes[chunk].metadata}
+
+
+def test_search_mail_with_query_returns_letters_with_replies(monkeypatch, session):
+    class Repo:
+        async def search(self, query, terms, since, until, limit, max_chunks):
+            Repo.args = (query, terms, since, until, limit, max_chunks)
+            return [Letter(payload=mail_payload(), chunks={0: "текст"})]
+
+    async def reply_counts(db, thread_ids):
+        assert thread_ids == {THREAD}
+        return {THREAD: 2}
+
+    monkeypatch.setattr(tools.mail_rows, "reply_counts", reply_counts)
+    result = asyncio.run(
+        tools.run_search_mail(Repo(), {"terms": ["МВ"], "date_to": "2025"}, 10, 20)  # pyright: ignore[reportArgumentType]
+    )
+    # без query шукається за назвами
+    assert Repo.args[0] == "МВ" and Repo.args[3].year == 2026
+    (item,) = result["results"]
+    assert item == {
+        "source_id": f"mail:{THREAD}",
+        "title": "[МВ] Запрошення",
+        "url": mail.message_url("m1@x"),
+        "date": "2025-03-10 01:30",
+        "author": "Іван Вигадко <ivan@example.com>",
+        "replies": 2,
+        "attachments": "Програма.pdf",
+        "text": "текст",
+    }
+
+
+def test_search_mail_without_query_lists_the_period(monkeypatch, session):
+    async def latest(db, since, until, limit):
+        assert since.isoformat().startswith("2025-03-01")
+        assert until.isoformat().startswith("2025-04-01")
+        return [(letter(text="x" * 600, attachments=[]), 0)], 37
+
+    monkeypatch.setattr(tools.mail_rows, "latest", latest)
+    args = {"date_from": "2025-03", "date_to": "2025-03"}
+    result = asyncio.run(tools.run_search_mail(None, args, 10, 20))  # pyright: ignore[reportArgumentType]
+    assert result["total"] == 37
+    (item,) = result["results"]
+    assert "attachments" not in item
+    assert len(item["text"]) == tools.MAIL_PREVIEW + 1 and item["text"].endswith("…")
+    text = mail_as_text(result)
+    assert text.startswith("Листів у періоді: 37, показано 1 найновіших.")
+    assert f'source_id="mail:{THREAD}"' in text and 'replies="0"' in text
+    assert mail_as_text({"total": 0, "results": []}) == ""
+
+
+def test_search_mail_bad_date_is_reported_not_raised():
+    result = asyncio.run(tools.run_search_mail(None, {"date_from": "вчора"}, 10, 20))  # pyright: ignore[reportArgumentType]
+    assert "не розпізнана" in result["error"]
+    result = asyncio.run(tools.run_search_mail(None, {"date_to": "9999-12-31"}, 10, 20))  # pyright: ignore[reportArgumentType]
+    assert "не розпізнана" in result["error"]
+    swapped = {"date_from": "2025-05", "date_to": "2025-03"}
+    result = asyncio.run(tools.run_search_mail(None, swapped, 10, 20))  # pyright: ignore[reportArgumentType]
+    assert result == {"error": "date_from пізніше за date_to"}
+
+
+def test_get_document_reads_mail_thread_in_parts(monkeypatch, session):
+    messages = [letter(), letter(message_id="m2@x", text="Буду!", attachments=[])]
+
+    async def thread(db, thread_id):
+        return messages if thread_id == THREAD else []
+
+    async def get_document(*_):
+        raise AssertionError("тред не шукається серед документів")
+
+    monkeypatch.setattr(tools.mail_rows, "thread", thread)
+    monkeypatch.setattr(tools.documents, "get_document", get_document)
+    result = asyncio.run(tools.run_get_document(f"mail:{THREAD}", 1, 60_000, []))
+    assert result["title"] == "[МВ] Запрошення"
+    assert result["url"] == mail.message_url("m1@x")
+    assert result["parts_total"] == 1
+    assert result["text"] == mail.thread_text(messages)
+    missing = asyncio.run(tools.run_get_document("mail:nope", 1, 60_000, []))
+    assert "error" in missing
+
+
+def test_search_mail_is_declared_for_bot_and_agy():
+    assert "search_mail" in tools.TOOLS
+    schema = agy_protocol.build_schema(tools.DECLARATIONS)
+    names = schema["properties"]["tool_calls"]["items"]["properties"]["name"]["enum"]
+    assert "search_mail" in names
+    assert "`date_from`" in agy_protocol.render_tools_doc(tools.DECLARATIONS)
+    label = tools.TOOLS["search_mail"].describe
+    assert label is not None
+    assert label({"date_from": "2025-03"}) == "листи 2025-03 — …"
+    assert label({"query": "МВ", "date_to": "2019"}) == "МВ (… — 2019)"
