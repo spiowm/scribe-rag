@@ -52,6 +52,9 @@ services:
       GOOGLE_DRIVE_PAUSED_IDS: ${GOOGLE_DRIVE_PAUSED_IDS:-}
       # бази Notion таблицями: id[:властивість для поділу] через кому
       NOTION_DATABASE_IDS: ${NOTION_DATABASE_IDS:-}
+      # нові листи розсилки зі скриньки бота; порожньо — без синку
+      GMAIL_TOKEN_JSON: ${GMAIL_TOKEN_JSON:-}
+      MAIL_SYNC_MINUTES: ${MAIL_SYNC_MINUTES:-60}
       R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:?}
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?}
       R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?}
@@ -90,6 +93,7 @@ services:
       GEMINI_API_KEY: unused
       MONGO_URI: unused
       GOOGLE_DRIVE_CREDENTIALS_JSON: unused
+      GMAIL_TOKEN_JSON: unused
       R2_ACCOUNT_ID: unused
       R2_ACCESS_KEY_ID: unused
       R2_SECRET_ACCESS_KEY: unused
@@ -123,6 +127,7 @@ services:
       # порожній Coolify 4.1.2 замінює значенням змінної з панелі.
       NOTION_TOKEN: unused
       GOOGLE_DRIVE_CREDENTIALS_JSON: unused
+      GMAIL_TOKEN_JSON: unused
       R2_ACCOUNT_ID: unused
       R2_ACCESS_KEY_ID: unused
       R2_SECRET_ACCESS_KEY: unused

@@ -97,3 +97,20 @@ async def thread(db: AsyncSession, thread_id: str) -> list[MailMessage]:
         .order_by(MailMessage.date, MailMessage.message_id)
     )
     return list(rows)
+
+
+async def newest_date(db: AsyncSession) -> datetime | None:
+    """Дата найновішого листа в архіві."""
+    return await db.scalar(select(func.max(MailMessage.date)))
+
+
+async def threads_of(db: AsyncSession, message_ids: set[str]) -> dict[str, str]:
+    """Тред кожного з цих листів, що вже є в архіві."""
+    if not message_ids:
+        return {}
+    rows = await db.execute(
+        select(MailMessage.message_id, MailMessage.thread_id).where(
+            MailMessage.message_id.in_(message_ids)
+        )
+    )
+    return dict(rows.tuples().all())

@@ -19,12 +19,13 @@ from src.api.routers import (
 )
 from src.config import settings
 from src.connectors.gdrive import GDriveConnector
+from src.connectors.gmail import GmailConnector
 from src.connectors.mongo import MongoConnector
 from src.connectors.notion import NotionConnector
 from src.db import engine
 from src.generation import agy_cleanup, models_check
 from src.generation.chain import RagChain
-from src.ingestion import autosync
+from src.ingestion import autosync, mail_sync
 from src.vectorstore.mail import MailRepository
 from src.vectorstore.media_picker import MediaPicker
 from src.vectorstore.memes import MemeRepository
@@ -143,9 +144,17 @@ async def lifespan(app: FastAPI):
 
     autosync_task = asyncio.create_task(autosync.loop(app))
 
+    mail_task = None
+    if settings.GMAIL_TOKEN_JSON and settings.MAIL_SYNC_MINUTES > 0:
+        app.state.gmail = GmailConnector(settings.GMAIL_TOKEN)
+        mail_task = asyncio.create_task(mail_sync.loop(app))
+
     yield
 
     autosync_task.cancel()
+    if mail_task:
+        mail_task.cancel()
+        await app.state.gmail.close()
     models_task.cancel()
     if cleanup_task:
         cleanup_task.cancel()

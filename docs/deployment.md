@@ -81,6 +81,21 @@ uv run --env-file ../.env python -m src.ingestion.mail index --since 2025-01-01
 
 Where the archive had already lost the Cyrillic (U+FFFD stored as `пїЅ` or `ï¿½`, or bare `�` in place of most letters), the message is kept without that text, so its thread is not embedded. Until the collection exists, a `search_mail` query reports the archive as unavailable.
 
+### New messages
+
+The backend fetches new messages of the group from a mailbox subscribed to it with "All email" delivery, through the Gmail API with the read-only scope, every `MAIL_SYNC_MINUTES` (default 60). It reads from three days before the newest message in the archive, stores them like the import does and embeds first messages of new threads. A reply joins the thread of the message it references; a message without known references starts a thread keyed by its Gmail thread. [Mail sync](../backend/src/ingestion/mail_sync.py)
+
+The token belongs to the mailbox user, not to a service account: domain-wide delegation of `gmail.readonly` would open every mailbox of the domain. Create the OAuth client in a Google Cloud project of the mailbox's Workspace with an Internal consent screen, because an external app in testing gets refresh tokens that expire after seven days.
+
+1. In the project, enable the Gmail API, set the OAuth consent screen to Internal and create an OAuth client of type Desktop app. Download its JSON.
+2. From `backend/`, sign in as the mailbox. The command writes the token in base64 to the given file with owner-only permissions.
+
+```bash
+uv run python -m src.connectors.gmail authorize /path/to/client.json gmail-token.b64
+```
+
+3. Put the file's content into `GMAIL_TOKEN_JSON` for the backend only and restart it. Without the variable, the backend does not sync mail. The last result is stored in the `settings` table under `mail_sync`.
+
 ## Sign in to agy
 
 The [backend entrypoint](../backend/docker/entrypoint.sh) starts D-Bus and gnome-keyring. The keyring lives in the agy home volume. Stop the backend before starting the interactive container so a single keyring daemon can access the volume during sign-in.
