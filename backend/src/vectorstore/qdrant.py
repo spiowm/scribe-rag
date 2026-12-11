@@ -65,12 +65,14 @@ VECTOR_SIZE = 3072  # gemini-embedding-2
 RARE_MAX_DF = 100
 
 
-def term_filter(term: str) -> Filter:
-    """Фрагмент містить назву в будь-якому з написань (`term_forms`)."""
+def term_filter(term: str, fields: tuple[str, ...] = ("text",)) -> Filter:
+    """Фрагмент містить назву в будь-якому з написань (`term_forms`) у
+    будь-якому з полів `fields`."""
     return Filter(
         should=[
-            FieldCondition(key="text", match=MatchText(text=form))
+            FieldCondition(key=field, match=MatchText(text=form))
             for form in term_forms(term)
+            for field in fields
         ]
     )
 
@@ -81,6 +83,7 @@ async def rare_terms(
     terms: list[str],
     allowed: list[Condition],
     max_df: int = RARE_MAX_DF,
+    fields: tuple[str, ...] = ("text",),
 ) -> list[str]:
     """Лишає до двох найрідкісніших назв із тих, що взагалі є в колекції.
 
@@ -106,7 +109,7 @@ async def rare_terms(
     async def _count(term: str) -> tuple[str, int]:
         res = await client.count(
             collection_name=collection,
-            count_filter=Filter(must=[*allowed, term_filter(term)]),
+            count_filter=Filter(must=[*allowed, term_filter(term, fields)]),
         )
         return term, res.count
 
