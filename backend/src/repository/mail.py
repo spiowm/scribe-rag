@@ -60,9 +60,11 @@ def _first_letters(since: datetime | None, until: datetime | None):
     return stmt, ranked
 
 
-async def first_letters(db: AsyncSession) -> list[tuple[MailMessage, int]]:
-    """Перші листи всіх тредів, від найраніших."""
-    stmt, ranked = _first_letters(None, None)
+async def first_letters(
+    db: AsyncSession, since: datetime | None = None, until: datetime | None = None
+) -> list[tuple[MailMessage, int]]:
+    """Перші листи тредів, що почались у [since, until), від найраніших."""
+    stmt, ranked = _first_letters(since, until)
     rows = await db.execute(stmt.order_by(ranked.c.date))
     return [(letter, replies) for letter, replies in rows.tuples()]
 

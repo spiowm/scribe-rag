@@ -441,19 +441,10 @@ async def load(paths: Iterable[str]) -> dict:
 
 
 async def index(since: datetime | None, until: datetime | None, dry_run: bool) -> dict:
-    """Перші листи тредів, яких ще немає в колекції `mail`: нарізати й ембедити.
-
-    Пишеться порціями цілих листів: обрив не лишає листа з частиною фрагментів,
-    а повторний запуск продовжує з того, що ще не записано. Листи, що вже не
-    перші у своєму треді (довантажено старіший) або лишились без тексту,
-    з колекції прибираються. Змінений текст того самого листа не оновлюється:
-    після зміни парсера колекцію треба створити заново.
-    """
+    """`index_letters` з власними клієнтами ембедингу й Qdrant, для CLI."""
     from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
     from qdrant_client import AsyncQdrantClient
 
-    from src.db import async_session_maker
-    from src.repository import mail as mail_rows
     from src.vectorstore.mail import MailRepository
     from src.vectorstore.qdrant import QDRANT_TIMEOUT
 
@@ -469,47 +460,60 @@ async def index(since: datetime | None, until: datetime | None, dry_run: bool) -
     client = AsyncQdrantClient(url=settings.QDRANT_URL, timeout=QDRANT_TIMEOUT)
     repo = MailRepository(client, settings.QDRANT_MAIL_COLLECTION, embedding)
     try:
-        if not dry_run:
-            await repo.ensure_collection()
-        done = await repo.indexed_ids()
-        async with async_session_maker() as db:
-            firsts = [
-                letter
-                for letter, _ in await mail_rows.first_letters(db)
-                if letter.text.strip()
-            ]
+        return await index_letters(repo, since, until, dry_run)
+    finally:
+        await client.close()
+
+
+async def index_letters(
+    repo, since: datetime | None, until: datetime | None, dry_run: bool = False
+) -> dict:
+    """Перші листи тредів, яких ще немає в колекції `mail`: нарізати й ембедити.
+
+    Пишеться порціями цілих листів: обрив не лишає листа з частиною фрагментів,
+    а повторний запуск продовжує з того, що ще не записано. Повний запуск (без
+    меж періоду) ще й прибирає з колекції листи, що вже не перші у своєму треді
+    (довантажено старіший) або лишились без тексту. Змінений текст того самого
+    листа не оновлюється: після зміни парсера колекцію треба створити заново.
+    """
+    from src.db import async_session_maker
+    from src.repository import mail as mail_rows
+
+    if not dry_run:
+        await repo.ensure_collection()
+    done = await repo.indexed_ids()
+    async with async_session_maker() as db:
+        firsts = [
+            letter
+            for letter, _ in await mail_rows.first_letters(db, since, until)
+            if letter.text.strip()
+        ]
+    stale = set()
+    if since is None and until is None:
         stale = done - {letter.message_id for letter in firsts}
         if not dry_run:
             await repo.remove(stale)
-        letters = [
-            letter
-            for letter in firsts
-            if letter.message_id not in done
-            and (since is None or letter.date >= since)
-            and (until is None or letter.date < until)
-        ]
-        chunker = Chunker()
-        stats = {"letters": len(letters), "chunks": 0, "stale": len(stale)}
+    letters = [letter for letter in firsts if letter.message_id not in done]
+    chunker = Chunker()
+    stats = {"letters": len(letters), "chunks": 0, "stale": len(stale)}
+    if dry_run:
+        stats["tokens"] = 0  # cl100k, як у нарізці
+    batch: list[TextNode] = []
+    for n, letter in enumerate(letters, 1):
+        nodes = letter_nodes(letter, chunker)
+        stats["chunks"] += len(nodes)
         if dry_run:
-            stats["tokens"] = 0  # cl100k, як у нарізці
-        batch: list[TextNode] = []
-        for n, letter in enumerate(letters, 1):
-            nodes = letter_nodes(letter, chunker)
-            stats["chunks"] += len(nodes)
-            if dry_run:
-                stats["tokens"] += sum(
-                    len(TOKENIZER(node.get_content(metadata_mode=MetadataMode.EMBED)))
-                    for node in nodes
-                )
-                continue
-            batch += nodes
-            if len(batch) >= 100 or n == len(letters):
-                await repo.add(batch)
-                batch = []
-                logger.info("записано %d з %d листів", n, len(letters))
-        return stats
-    finally:
-        await client.close()
+            stats["tokens"] += sum(
+                len(TOKENIZER(node.get_content(metadata_mode=MetadataMode.EMBED)))
+                for node in nodes
+            )
+            continue
+        batch += nodes
+        if len(batch) >= 100 or n == len(letters):
+            await repo.add(batch)
+            batch = []
+            logger.info("записано %d з %d листів", n, len(letters))
+    return stats
 
 
 def _main() -> None:
