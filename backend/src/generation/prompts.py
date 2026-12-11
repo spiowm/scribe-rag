@@ -345,7 +345,8 @@ def drive_context(facts) -> str:
         )
 
     rows = [
-        "- Загальна база — Notion і загальний диск: її бачать усі, вимкнути не можна."
+        "- Загальна база — Notion і загальний диск: її бачать усі, вимкнути не можна.",
+        "- Архів розсилки best-lviv@ з 2005 року (`search_mail`): теж для всіх.",
     ]
     if facts.connected:
         rows.append(f"- Диски, підключені до бота: {names(facts.connected)}.")
