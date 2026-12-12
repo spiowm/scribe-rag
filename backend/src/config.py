@@ -112,6 +112,13 @@ class Settings(BaseSettings):
         """
         return value or None
 
+    @field_validator("MAIL_SYNC_MINUTES", mode="before")
+    @classmethod
+    def _blank_is_default(cls, value: object) -> object:
+        """Coolify створює змінну з compose порожньою й віддає її всім сервісам,
+        тож без цього MCP не піднявся б на `int("")`."""
+        return cls.model_fields["MAIL_SYNC_MINUTES"].default if value == "" else value
+
     @field_validator("GOOGLE_DRIVE_FULL_MEMBERS_GROUP", "GOOGLE_DRIVE_ADMIN_GROUP")
     @classmethod
     def _normalize_group_email(cls, value: str) -> str:
