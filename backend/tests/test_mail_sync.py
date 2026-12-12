@@ -206,3 +206,12 @@ def test_state_joins_last_run_settings_and_newest_letter(monkeypatch):
         "minutes": 60,
         "newest": "2026-12-12T12:00:00+00:00",
     }
+
+
+def test_blank_sync_interval_from_coolify_is_the_default(monkeypatch):
+    from src.config import Settings
+
+    monkeypatch.setenv("MAIL_SYNC_MINUTES", "")
+    assert Settings().MAIL_SYNC_MINUTES == 60  # pyright: ignore[reportCallIssue]
+    monkeypatch.setenv("MAIL_SYNC_MINUTES", "15")
+    assert Settings().MAIL_SYNC_MINUTES == 15  # pyright: ignore[reportCallIssue]
