@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     QDRANT_MAIL_COLLECTION: str = "mail"
     # Група Google Groups, з якої архів: з неї будується посилання на лист.
     MAIL_GROUP: str = "best-lviv"
+    # Нові листи групи зі скриньки бота (Gmail API, `gmail.readonly`): base64
+    # JSON `authorized_user` від `python -m src.connectors.gmail authorize`.
+    # Порожньо — синку немає.
+    GMAIL_TOKEN_JSON: str = ""
+    MAIL_SYNC_MINUTES: int = 60
     STICKERS_INDEX_PATH: str = ""
     STICKERS_INDEX_R2_KEY: str = ""
     # Модель, що обирає стікер чи мем з пулу кандидатів; порожньо — лише формула.
@@ -121,6 +126,10 @@ class Settings(BaseSettings):
     @property
     def QDRANT_URL(self) -> str:
         return f"http://{self.QDRANT_HOST}:{self.QDRANT_PORT}"
+
+    @property
+    def GMAIL_TOKEN(self) -> dict:
+        return json.loads(base64.b64decode(self.GMAIL_TOKEN_JSON))
 
     @property
     def GOOGLE_DRIVE_CREDENTIALS(self) -> dict:
