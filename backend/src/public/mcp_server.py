@@ -124,11 +124,13 @@ def mail_as_text(result: dict) -> str:
     if not results:
         return ""
     blocks = []
+    first = (result.get("page", 1) - 1) * LIMITS.mail
+    shown = f"показано {first + 1}–{first + len(results)}"
     if "total" in result:
-        blocks.append(
-            f"Листів у періоді: {result['total']}, показано {len(results)} найновіших."
-        )
-    for index, item in enumerate(results, 1):
+        blocks.append(f"Усього листів: {result['total']}, {shown}.")
+    elif first:
+        blocks.append(f"Сторінка {result['page']}, {shown}.")
+    for index, item in enumerate(results, first + 1):
         head = _attrs(
             index=index,
             title=item["title"],
