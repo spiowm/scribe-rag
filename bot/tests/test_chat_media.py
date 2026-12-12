@@ -14,7 +14,7 @@ from src.handlers import chat
         (
             {"type": "sticker", "file_id": "sticker-id"},
             "answer_sticker",
-            {"sticker": "sticker-id"},
+            {"sticker": "sticker-id", "reply_markup": chat.SEARCH_KEYBOARD},
         ),
         (
             {
@@ -27,6 +27,7 @@ from src.handlers import chat
                 "photo": "https://fixture.invalid/meme.jpg",
                 "caption": "&lt;мем&gt;",
                 "parse_mode": "HTML",
+                "reply_markup": chat.SEARCH_KEYBOARD,
             },
         ),
     ],
@@ -84,3 +85,9 @@ def test_waiting_media_does_not_hold_up_reply(
 
     monkeypatch.setattr(chat.ChatActionSender, "typing", lambda **kwargs: nullcontext())
     asyncio.run(run())
+
+
+def test_search_button_opens_inline_stickers_here():
+    (row,) = chat.SEARCH_KEYBOARD.inline_keyboard
+    (button,) = row
+    assert button.switch_inline_query_current_chat == ""
