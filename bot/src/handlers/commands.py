@@ -1,13 +1,13 @@
 import html
 
 import httpx
-from aiogram import F, Router, types
+from aiogram import Bot, F, Router, types
 from aiogram.filters import Command, CommandStart
 from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 
 from src.api_client import ApiClient
 from src.config import settings
-from src.handlers.onboarding import HELP, starter_kb
+from src.handlers.onboarding import help_text, starter_kb
 
 router = Router()
 
@@ -54,8 +54,9 @@ async def cmd_mcp_login(message: types.Message, api_client: ApiClient):
 
 
 @router.message(Command("start"))
-async def cmd_start(message: types.Message, api_client: ApiClient):
+async def cmd_start(message: types.Message, api_client: ApiClient, bot: Bot):
     assert message.from_user
+    help_body = help_text((await bot.me()).username or "")
     # /start прилітає й від уже прив'язаних: з меню, після очищення чату,
     # з посилання на бота. Їм кнопка з номером ні до чого.
     try:
@@ -65,7 +66,7 @@ async def cmd_start(message: types.Message, api_client: ApiClient):
     if user is not None:
         await message.reply(
             f"З поверненням, {html.escape(user.first_name)}!\n\n"
-            f"{HELP}\n\n"
+            f"{help_body}\n\n"
             "Тицьни питання знизу, щоб спробувати, або пиши своє.",
             parse_mode="HTML",
             reply_markup=starter_kb,
@@ -75,7 +76,7 @@ async def cmd_start(message: types.Message, api_client: ApiClient):
     name = html.escape(message.from_user.first_name)
     await message.reply(
         f"Привіт, {name}!\n\n"
-        f"{HELP}\n\n"
+        f"{help_body}\n\n"
         "🔐 <b>Спершу</b> підтверди, що ти член BEST Lviv: поділись номером "
         "телефону кнопкою знизу.",
         parse_mode="HTML",
