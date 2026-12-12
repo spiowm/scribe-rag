@@ -278,6 +278,39 @@ def test_search_finds_the_name_in_subject_and_author():
     assert asyncio.run(run()) == {"CTF": ["tag@x"], "Petrenko": ["author@x"]}
 
 
+def test_search_pages_follow_the_same_ranking_and_count_letters_with_the_name():
+    from qdrant_client import AsyncQdrantClient
+
+    async def run():
+        repo = MailRepository(
+            AsyncQdrantClient(":memory:"), "mail", FlatQueryEmbedding()
+        )  # pyright: ignore[reportArgumentType]
+        await repo.ensure_collection()
+        letters = [
+            letter(message_id=f"ctf{i}@x", subject=f"[CTF] Збори {i}") for i in range(3)
+        ] + [letter(message_id="other@x", subject="Інше")]
+        await repo.add([n for x in letters for n in mail.letter_nodes(x, Chunker())])
+        pages = [
+            [
+                x.payload["message_id"]
+                for x in await repo.search("q", ["CTF"], None, None, 2, 10, skip)
+            ]
+            for skip in (0, 2, 4)
+        ]
+        total = await repo.term_total(["CTF"], None, None)
+        missing = await repo.term_total(["Немає"], None, None)
+        await repo.client.close()
+        return pages, total, missing
+
+    pages, total, missing = asyncio.run(run())
+    assert total == 3 and missing is None
+    first, second, third = pages
+    # листи з назвою — першими, сторінки не перетинаються й покривають усе
+    assert len(first) == 2 and all(m.startswith("ctf") for m in first)
+    assert sorted(first + second) == ["ctf0@x", "ctf1@x", "ctf2@x", "other@x"]
+    assert second[-1] == "other@x" and third == []
+
+
 def test_thread_text_numbers_letters_with_links():
     first = letter()
     reply = letter(

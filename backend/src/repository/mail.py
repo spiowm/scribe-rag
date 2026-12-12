@@ -70,11 +70,17 @@ async def first_letters(
 
 
 async def latest(
-    db: AsyncSession, since: datetime | None, until: datetime | None, limit: int
+    db: AsyncSession,
+    since: datetime | None,
+    until: datetime | None,
+    limit: int,
+    skip: int = 0,
 ) -> tuple[list[tuple[MailMessage, int]], int]:
-    """Найновіші перші листи періоду і скільки тредів почалось у ньому всього."""
+    """Перші листи періоду від найновіших після перших `skip` і скільки тредів
+    почалось у ньому всього."""
     stmt, ranked = _first_letters(since, until)
-    rows = await db.execute(stmt.order_by(ranked.c.date.desc()).limit(limit))
+    order = (ranked.c.date.desc(), ranked.c.message_id)
+    rows = await db.execute(stmt.order_by(*order).offset(skip).limit(limit))
     total = await db.scalar(select(func.count()).select_from(stmt.subquery()))
     return [(letter, replies) for letter, replies in rows.tuples()], total or 0
 

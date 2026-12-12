@@ -192,9 +192,13 @@ SEARCH_MAIL_TOOL = types.Tool(
                 "Шукаються лише перші листи тредів. `replies` — скільки в треді "
                 "відповідей; увесь тред з ними — get_document з `source_id` листа.\n"
                 "Без query і terms — перелік листів за період від найновіших "
-                "(до 10) і `total`, скільки їх у періоді всього: так відповідають "
-                "«що було в розсилці в березні 2025». Потрібні старші — звузь "
-                "період.\n"
+                "і `total`, скільки їх у періоді всього: так відповідають «що було "
+                "в розсилці в березні 2025».\n"
+                "За раз — до 10 листів; наступні тієї самої видачі — той самий "
+                "виклик з `page` на 1 більше. З terms `total` — скільки всього "
+                "листів із цими назвами: потрібні всі — гортай, доки не "
+                "переглянеш стільки. Пошук лише за query гортай, поки листи ще "
+                "про те, що шукаєш: далі вони тільки менш схожі.\n"
                 "Вкладень (doc, pdf) у базі немає, лише назви в `attachments`: "
                 "кажи, що файл є, і давай посилання на лист. `url` — лист у Google "
                 "Groups, на нього й посилайся."
@@ -229,6 +233,10 @@ SEARCH_MAIL_TOOL = types.Tool(
                             "Листи не пізніше, у тому ж форматі: `2019` — до кінця "
                             "2019 року включно."
                         ),
+                    ),
+                    "page": types.Schema(
+                        type=types.Type.INTEGER,
+                        description="Сторінка видачі, від 1: 2 — наступні листи.",
                     ),
                 },
             ),
@@ -553,6 +561,9 @@ def period_edge(value: Any, end: bool) -> datetime | None:
 
 # Скільки символів листа показувати в переліку без запиту.
 MAIL_PREVIEW = 500
+# Межа гортання: рідкісна назва — до 200 листів, а в році до 1,2 тис. тредів
+# (2014), тож замість 30-ї сторінки краще звузити період.
+MAIL_PAGES = 30
 
 
 def _found_letter(letter: Letter, replies: dict[str, int]) -> dict:
@@ -603,23 +614,43 @@ async def run_search_mail(
     if since and until and since >= until:
         return {"error": "date_from пізніше за date_to"}
     try:
+        page = int(args.get("page", 1))
+    except (TypeError, ValueError):
+        return {"error": "page — ціле число від 1"}
+    if page < 1:
+        return {"error": "page — ціле число від 1"}
+    if page > MAIL_PAGES:
+        return {"error": f"page до {MAIL_PAGES}: звузь період чи пошук"}
+    try:
         if query or terms:
+            skip = (page - 1) * min(limit, max_chunks)
             letters = await mail.search(
-                query or " ".join(terms), terms, since, until, limit, max_chunks
+                query or " ".join(terms), terms, since, until, limit, max_chunks, skip
             )
+            total = await mail.term_total(terms, since, until) if terms else None
             async with async_session_maker() as db:
                 replies = await mail_rows.reply_counts(
                     db, {letter.payload["thread_id"] for letter in letters}
                 )
             logger.info(
-                "tool search_mail: %r terms=%r -> %d листів", query, terms, len(letters)
+                "tool search_mail: %r terms=%r page=%d -> %d листів, з назвами %s",
+                query,
+                terms,
+                page,
+                len(letters),
+                total,
             )
-            return {"results": [_found_letter(x, replies) for x in letters]}
+            results = [_found_letter(x, replies) for x in letters]
+            found = {"page": page, "results": results}
+            return found if total is None else {"total": total, **found}
         async with async_session_maker() as db:
-            rows, total = await mail_rows.latest(db, since, until, limit)
+            rows, total = await mail_rows.latest(
+                db, since, until, limit, (page - 1) * limit
+            )
         logger.info("tool search_mail: перелік %r -> %d з %d", args, len(rows), total)
         return {
             "total": total,
+            "page": page,
             "results": [_listed_letter(row, n) for row, n in rows],
         }
     except Exception:
@@ -789,13 +820,17 @@ def _members_label(args: dict) -> str:
 
 
 def _mail_label(args: dict) -> str:
-    """«Запит (2019 — …)», «листи 2025-03 — 2025-03» чи «найновіші листи»."""
+    """«Запит (2019 — …)», «листи 2025-03 — 2025-03» чи «найновіші листи»,
+    з «, с. 2» для наступних сторінок."""
     what = args.get("query") or ", ".join(args.get("terms") or [])
     since, until = args.get("date_from"), args.get("date_to")
     when = f"{since or '…'} — {until or '…'}" if since or until else ""
     if what:
-        return f"{what} ({when})" if when else what
-    return f"листи {when}" if when else "найновіші листи"
+        label = f"{what} ({when})" if when else what
+    else:
+        label = f"листи {when}" if when else "найновіші листи"
+    page = args.get("page")
+    return f"{label}, с. {page}" if page and str(page) != "1" else label
 
 
 def _by_name(*specs: ToolSpec) -> dict[str, ToolSpec]:

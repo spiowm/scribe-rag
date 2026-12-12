@@ -21,6 +21,7 @@ from qdrant_client.http.models import (
 )
 
 from src.vectorstore.qdrant import (
+    RARE_MAX_DF,
     VECTOR_SIZE,
     QdrantRepository,
     rare_terms,
@@ -173,8 +174,10 @@ class MailRepository:
         until: datetime | None,
         limit: int,
         max_chunks: int,
+        skip: int = 0,
     ) -> list[Letter]:
-        """До `limit` листів і `max_chunks` фрагментів разом: векторний пошук
+        """До `limit` листів після перших `skip` (наступна сторінка тієї самої
+        видачі) і `max_chunks` фрагментів разом: векторний пошук
         плюс окремий запит на кожну рідкісну назву, як у базі
         (`QdrantRepository.search`).
 
@@ -186,7 +189,7 @@ class MailRepository:
         """
         allowed = period(since, until)
         vector = await self.embedding_model.aget_query_embedding(query)
-        pool = limit * self.POOL
+        pool = (skip + limit) * self.POOL
 
         async def query_points(conditions: list[Condition]):
             res = await self.client.query_points(
@@ -219,10 +222,12 @@ class MailRepository:
             if point.payload and point.id not in seen:
                 seen.add(point.id)
                 points.append(point)
+        ranked = list(dict.fromkeys(point.payload["message_id"] for point in points))
+        page = set(ranked[skip : skip + min(limit, max_chunks)])
         letters: dict[str, Letter] = {}
         for point in points:
             message_id = point.payload["message_id"]
-            if message_id not in letters and len(letters) < min(limit, max_chunks):
+            if message_id in page and message_id not in letters:
                 letters[message_id] = Letter(payload=point.payload)
                 letters[message_id].chunks[point.payload["chunk"]] = point.payload[
                     "text"
@@ -236,3 +241,27 @@ class MailRepository:
                 letter.chunks[point.payload["chunk"]] = point.payload["text"]
                 used += 1
         return list(letters.values())
+
+    async def term_total(
+        self, terms: list[str], since: datetime | None, until: datetime | None
+    ) -> int | None:
+        """Скільки листів періоду містять назви, за якими шукає `search`; None —
+        жодна назва не пройшла `rare_terms`. Назва буває в будь-якому фрагменті
+        листа, тож рахуються різні листи, а не фрагменти."""
+        allowed = period(since, until)
+        used = await rare_terms(
+            self.client, self.collection, terms, allowed, fields=self.TERM_FIELDS
+        )
+        if not used:
+            return None
+        points, _ = await self.client.scroll(
+            collection_name=self.collection,
+            scroll_filter=Filter(
+                must=allowed,
+                should=[term_filter(term, self.TERM_FIELDS) for term in used],
+            ),
+            # рідкісна назва — до RARE_MAX_DF фрагментів, назв щонайбільше дві
+            limit=2 * RARE_MAX_DF,
+            with_payload=["message_id"],
+        )
+        return len({point.payload["message_id"] for point in points if point.payload})

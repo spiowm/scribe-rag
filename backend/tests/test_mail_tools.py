@@ -75,9 +75,12 @@ def mail_payload(message_id="m1@x", chunk=0):
 
 def test_search_mail_with_query_returns_letters_with_replies(monkeypatch, session):
     class Repo:
-        async def search(self, query, terms, since, until, limit, max_chunks):
-            Repo.args = (query, terms, since, until, limit, max_chunks)
+        async def search(self, query, terms, since, until, limit, max_chunks, skip):
+            Repo.args = (query, terms, since, until, limit, max_chunks, skip)
             return [Letter(payload=mail_payload(), chunks={0: "текст"})]
+
+        async def term_total(self, terms, since, until):
+            return 14
 
     async def reply_counts(db, thread_ids):
         assert thread_ids == {THREAD}
@@ -88,7 +91,8 @@ def test_search_mail_with_query_returns_letters_with_replies(monkeypatch, sessio
         tools.run_search_mail(Repo(), {"terms": ["МВ"], "date_to": "2025"}, 10, 20)  # pyright: ignore[reportArgumentType]
     )
     # без query шукається за назвами
-    assert Repo.args[0] == "МВ" and Repo.args[3].year == 2026
+    assert Repo.args[0] == "МВ" and Repo.args[3].year == 2026 and Repo.args[6] == 0
+    assert result["total"] == 14 and result["page"] == 1
     (item,) = result["results"]
     assert item == {
         "source_id": f"mail:{THREAD}",
@@ -103,20 +107,22 @@ def test_search_mail_with_query_returns_letters_with_replies(monkeypatch, sessio
 
 
 def test_search_mail_without_query_lists_the_period(monkeypatch, session):
-    async def latest(db, since, until, limit):
+    async def latest(db, since, until, limit, skip):
+        assert skip == 10
         assert since.isoformat().startswith("2025-03-01")
         assert until.isoformat().startswith("2025-04-01")
         return [(letter(text="x" * 600, attachments=[]), 0)], 37
 
     monkeypatch.setattr(tools.mail_rows, "latest", latest)
-    args = {"date_from": "2025-03", "date_to": "2025-03"}
+    args = {"date_from": "2025-03", "date_to": "2025-03", "page": 2}
     result = asyncio.run(tools.run_search_mail(None, args, 10, 20))  # pyright: ignore[reportArgumentType]
-    assert result["total"] == 37
+    assert result["total"] == 37 and result["page"] == 2
     (item,) = result["results"]
     assert "attachments" not in item
     assert len(item["text"]) == tools.MAIL_PREVIEW + 1 and item["text"].endswith("…")
     text = mail_as_text(result)
-    assert text.startswith("Листів у періоді: 37, показано 1 найновіших.")
+    assert text.startswith("Усього листів: 37, показано 11–11.")
+    assert '<letter index="11"' in text
     assert f'source_id="mail:{THREAD}"' in text and 'replies="0"' in text
     assert mail_as_text({"total": 0, "results": []}) == ""
 
@@ -129,6 +135,9 @@ def test_search_mail_bad_date_is_reported_not_raised():
     swapped = {"date_from": "2025-05", "date_to": "2025-03"}
     result = asyncio.run(tools.run_search_mail(None, swapped, 10, 20))  # pyright: ignore[reportArgumentType]
     assert result == {"error": "date_from пізніше за date_to"}
+    for page in (0, "друга"):
+        result = asyncio.run(tools.run_search_mail(None, {"page": page}, 10, 20))  # pyright: ignore[reportArgumentType]
+        assert result == {"error": "page — ціле число від 1"}
 
 
 def test_get_document_reads_mail_thread_in_parts(monkeypatch, session):
