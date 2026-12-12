@@ -31,6 +31,9 @@ FIRST_RUN = timedelta(days=30)
 # Після старту застосунку: не разом з іншими задачами старту.
 START_DELAY = 60
 MESSAGE_ID = re.compile(r"<([^<>\s]+)>")
+# Найдовша пауза між листами групи з 2023 року — 7 днів (заміряно 12.12.2026).
+# Довша тиша скоріше означає, що скринька бота перестала отримувати листи.
+QUIET = timedelta(days=10)
 
 
 def group_address() -> str:
@@ -107,6 +110,35 @@ async def sync(gmail, repo, now: datetime) -> dict:
     indexed = await index_letters(repo, since - OVERLAP, None)
     stats["indexed"] = indexed["letters"]
     return stats
+
+
+async def get_state(db) -> dict:
+    """Для адмінки: чи синк увімкнено, останній запуск і найновіший лист архіву."""
+    row = await db.get(Setting, KEY)
+    newest = await mail_rows.newest_date(db)
+    return {
+        **(row.value if row else {}),
+        "enabled": bool(settings.GMAIL_TOKEN_JSON) and settings.MAIL_SYNC_MINUTES > 0,
+        "minutes": settings.MAIL_SYNC_MINUTES,
+        "newest": newest.isoformat() if newest else None,
+    }
+
+
+def problems(state: dict, now: datetime) -> dict[str, str]:
+    """Тихі збої синку для зведення адміна: помилка запуску або довга тиша."""
+    if not state["enabled"]:
+        return {}
+    error = (state.get("last_result") or {}).get("error")
+    if error:
+        return {"Синк розсилки": error}
+    newest = state.get("newest")
+    if newest and now - datetime.fromisoformat(newest) > QUIET:
+        day = datetime.fromisoformat(newest)
+        return {
+            "Синк розсилки": f"найновіший лист від {day:%d.%m}: "
+            "скринька бота ще отримує листи групи?"
+        }
+    return {}
 
 
 async def run(app) -> dict:

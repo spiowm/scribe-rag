@@ -145,6 +145,27 @@ def _when(iso: str) -> str:
     return f"{datetime.fromisoformat(iso).astimezone(KYIV):%d.%m %H:%M}"
 
 
+def render_mail(mail: dict) -> str:
+    """Синк розсилки одним рядком: найновіший лист видно навіть без помилок."""
+    newest = mail.get("newest")
+    tail = f"; найновіший лист {_when(newest)}" if newest else ""
+    if not mail.get("enabled"):
+        return f"📬 Синк розсилки вимкнено{tail}."
+    result, finished = mail.get("last_result") or {}, mail.get("last_finished")
+    if not finished:
+        return f"📬 Розсилка кожні {mail.get('minutes')} хв, перший синк ще не завершився{tail}."
+    if "error" in result:
+        return f"📬 ✗ Розсилка, {_when(finished)}: {html.escape(result['error'])}"
+    line = (
+        f"📬 ✓ Розсилка кожні {mail.get('minutes')} хв, останній синк {_when(finished)}: "
+        f"листів у вікні {result.get('listed', 0)}, нових тредів {result.get('indexed', 0)}"
+    )
+    skipped = sum(result.get(key, 0) for key in ("foreign", "broken"))
+    if skipped:
+        line += f", пропущено {skipped}"
+    return line + tail
+
+
 def render_autosync(state: dict) -> str:
     hours = state.get("hours") or 0
     last = state.get("last_started")
@@ -180,6 +201,8 @@ def render_autosync(state: dict) -> str:
             lines.append(f"✗ Права дисків: {html.escape(drives['error'])}")
         else:
             lines.append("✓ Права дисків оновлено")
+    if state.get("mail"):
+        lines.append("\n" + render_mail(state["mail"]))
     lines.append(f"\n<i>{AUTOSYNC_USAGE}</i>")
     return "\n".join(lines)
 

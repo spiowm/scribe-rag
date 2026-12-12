@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -6,7 +8,7 @@ from src.api.schemas import AutosyncRequest, GroupImportRequest
 from src.connectors.gdrive import GDriveConnector
 from src.connectors.mongo import MongoConnector
 from src.generation import models_check
-from src.ingestion import autosync
+from src.ingestion import autosync, mail_sync
 from src.models.user import User
 from src.repository import access, stats
 
@@ -19,7 +21,11 @@ async def read_stats(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Зведення для власника. Малює його бот — тут лише цифри."""
-    return {**await stats.overview(db), "problems": dict(models_check.PROBLEMS)}
+    mail = mail_sync.problems(await mail_sync.get_state(db), datetime.now(UTC))
+    return {
+        **await stats.overview(db),
+        "problems": {**models_check.PROBLEMS, **mail},
+    }
 
 
 @router.post("/access")
@@ -36,8 +42,8 @@ async def read_autosync(
     admin: User = Depends(get_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Інтервал автосинку, час і результат останнього запуску."""
-    return await autosync.get_state(db)
+    """Інтервал автосинку, час і результат останнього запуску; стан синку розсилки."""
+    return {**await autosync.get_state(db), "mail": await mail_sync.get_state(db)}
 
 
 @router.post("/autosync/set")
