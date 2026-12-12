@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.config import settings
 from src.ingestion.schemas import GENERAL
 from src.repository import documents
 from src.repository.access import DriveFacts
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 NOTION = "Notion"
 GENERAL_DRIVE = "загальний диск"
+MAIL = "розсилка"
 
 # Останній згортний блок джерел; заголовок — як у промпті, з будь-якою оздобою.
 BLOCK = re.compile(
@@ -60,9 +62,15 @@ def source_urls(reply: str) -> list[str]:
 
 
 def searched(facts: DriveFacts) -> list[str]:
-    """Де шукав бот: загальна база й увімкнені диски, з тими ж назвами, що в
-    позначках."""
-    return [NOTION, GENERAL_DRIVE, *(facts.connected[d] for d in facts.enabled)]
+    """Де шукав бот: загальна база, увімкнені диски й розсилка, з тими ж
+    назвами, що в позначках."""
+    return [NOTION, GENERAL_DRIVE, *(facts.connected[d] for d in facts.enabled), MAIL]
+
+
+def is_mail(url: str) -> bool:
+    """Посилання на лист розсилки (`ingestion.mail.message_url`): у `documents`
+    його немає."""
+    return f"groups.google.com/d/msgid/{settings.MAIL_GROUP}/" in url
 
 
 def label(source: str, scope: str, facts: DriveFacts) -> str | None:
@@ -122,9 +130,9 @@ async def tag_sources(db: AsyncSession, reply: str, facts: DriveFacts) -> str:
         return reply
     reply = count_items(reply)
     try:
-        keys = {url_key(u) for u in urls}
-        places = await documents.places(db, keys)
-        labels = {}
+        labels = {url_key(u): MAIL for u in urls if is_mail(u)}
+        keys = {url_key(u) for u in urls if not is_mail(u)}
+        places = await documents.places(db, keys) if keys else []
         for url, source, scope in places:
             key = url_key(url)
             name = label(source, scope, facts)

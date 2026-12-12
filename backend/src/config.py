@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     QDRANT_PORT: int = 6333
     QDRANT_COLLECTION_NAME: str = "general"
     QDRANT_MEMES_COLLECTION: str = "memes"
+    # Архів розсилки: перші листи тредів (`ingestion/mail.py`).
+    QDRANT_MAIL_COLLECTION: str = "mail"
+    # Група Google Groups, з якої архів: з неї будується посилання на лист.
+    MAIL_GROUP: str = "best-lviv"
     STICKERS_INDEX_PATH: str = ""
     STICKERS_INDEX_R2_KEY: str = ""
     # Модель, що обирає стікер чи мем з пулу кандидатів; порожньо — лише формула.

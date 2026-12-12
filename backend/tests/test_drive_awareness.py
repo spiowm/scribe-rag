@@ -244,7 +244,7 @@ def test_sources_get_drive_labels_and_searched_line(monkeypatch):
     # підпис окремим абзацом усередині блоку, `</details>` на своєму рядку
     assert lines[9:] == [
         "",
-        "<sub>Шукав у: Notion, загальний диск, BTW, EBEC</sub>",
+        "<sub>Шукав у: Notion, загальний диск, BTW, EBEC, розсилка</sub>",
         "</details>",
     ]
     # п'ять пунктів: рядок із двома посиланнями — один пункт
@@ -263,6 +263,17 @@ def test_reply_without_sources_is_untouched(monkeypatch):
     empty = "Текст\n\n<details><summary>📚 Джерела</summary>\n\n- Notion\n</details>"
     assert tag(monkeypatch, empty) == (empty, [])
 
+
+def test_mail_links_are_tagged_without_documents(monkeypatch):
+    from src.ingestion.mail import message_url
+
+    reply = (
+        "Відповідь.\n\n<details><summary>📚 Джерела</summary>\n\n"
+        f"- [[МВ] Запрошення]({message_url('abc+1@mail.gmail.com')})\n</details>"
+    )
+    out, asked = tag(monkeypatch, reply)
+    assert f"{message_url('abc+1@mail.gmail.com')}) · розсилка" in out
+    assert asked == []  # у documents листів немає
 
 def test_tagging_failure_keeps_reply(monkeypatch):
     async def broken(db, keys):

@@ -20,6 +20,7 @@ from src.db import engine
 from src.public import login
 from src.public.mcp_server import mcp
 from src.public.oauth import provider
+from src.vectorstore.mail import MailRepository
 from src.vectorstore.qdrant import QdrantRepository
 
 logging.basicConfig(level=logging.INFO)
@@ -60,6 +61,11 @@ async def lifespan(app: FastAPI):
     app.state.qdrant = QdrantRepository(
         url=settings.QDRANT_URL,
         collection_name=settings.QDRANT_COLLECTION_NAME,
+        embedding_model=embedding_model,
+    )
+    app.state.mail = MailRepository(
+        client=app.state.qdrant.qdrant_client,
+        collection=settings.QDRANT_MAIL_COLLECTION,
         embedding_model=embedding_model,
     )
     app.state.mongo = MongoConnector(

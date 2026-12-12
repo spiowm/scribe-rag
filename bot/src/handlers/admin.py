@@ -26,6 +26,7 @@ CALLS_HEAD, ARG_HEAD = 160, 40
 # JSONB зберігає ключі за довжиною, і в get_document першим стає `part`.
 TOOLS = {
     "search_knowledge_base": ("🔎", "query"),
+    "search_mail": ("📨", "query"),
     "find_person": ("👤", "name"),
     "find_by_position": ("🏷", "position"),
     "get_document": ("📄", "source_id"),
@@ -73,7 +74,8 @@ def render_run(run: dict | None) -> str:
     for call in run.get("calls") or []:
         args = call.get("args") or {}
         icon, key = TOOLS.get(call.get("tool"), ("⚙", None))
-        value = args.get(key) if key else " ".join(map(str, args.values()))
+        # Без головного аргумента — усі: перелік листів без query показує період.
+        value = (args.get(key) if key else None) or " ".join(map(str, args.values()))
         mark = "↻" if "repeat_of" in call else ("⚠" if "error" in call else "")
         calls.append(f"{icon}{mark} {str(value or '')[:ARG_HEAD]}".strip())
     line = " · ".join(calls) or "без інструментів"

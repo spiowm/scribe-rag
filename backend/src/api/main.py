@@ -25,6 +25,7 @@ from src.db import engine
 from src.generation import agy_cleanup, models_check
 from src.generation.chain import RagChain
 from src.ingestion import autosync
+from src.vectorstore.mail import MailRepository
 from src.vectorstore.media_picker import MediaPicker
 from src.vectorstore.memes import MemeRepository
 from src.vectorstore.qdrant import QdrantRepository
@@ -70,6 +71,12 @@ async def lifespan(app: FastAPI):
         embedding_model=embedding_model,
     )
     await app.state.qdrant.ensure_collection()
+    # Колекцію `mail` створює імпорт архіву (`ingestion/mail.py`), не старт.
+    app.state.mail = MailRepository(
+        client=app.state.qdrant.qdrant_client,
+        collection=settings.QDRANT_MAIL_COLLECTION,
+        embedding_model=embedding_model,
+    )
 
     app.state.gemini = genai.Client(api_key=settings.GEMINI_API_KEY)
 
@@ -110,6 +117,7 @@ async def lifespan(app: FastAPI):
         model=settings.GEMINI_LLM_MODEL,
         qdrant=app.state.qdrant,
         mongo=app.state.mongo,
+        mail=app.state.mail,
     )
 
     if not settings.INTERNAL_API_TOKEN:

@@ -17,6 +17,7 @@ from src.generation import agy_protocol, models_check, tools
 from src.generation.agy_process import AgyError, AgyProcess, write_settings
 from src.generation.prompts import BOT_PROMPT, user_context
 from src.models.message import Message
+from src.vectorstore.mail import MailRepository
 from src.vectorstore.qdrant import QdrantRepository
 
 logger = logging.getLogger(__name__)
@@ -124,11 +125,13 @@ class RagChain:
         model: str,
         qdrant: QdrantRepository,
         mongo: MongoConnector,
+        mail: MailRepository,
     ):
         self.client = client
         self.model = model
         self.qdrant = qdrant
         self.mongo = mongo
+        self.mail = mail
         self.system_prompt = BOT_PROMPT
 
         self.config = types.GenerateContentConfig(

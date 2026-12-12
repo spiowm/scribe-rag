@@ -67,6 +67,20 @@ Inline mode also finds documents without the model: `@bot ?query` in any chat li
 
 The backend records every inline result page in `inline_searches`: who searched, sticker or document mode, the query, the chat type and the results in order. Telegram sends a query on almost every keystroke, so a row is a typing state rather than a finished question. With inline feedback on (`/setinlinefeedback` in BotFather, set to 100%), the bot also reports what the person posted; the backend stores it in `inline_choices` with its position in the results. Telegram does not tell the bot which chat a result went to, only its type. Each private reply also keeps the reaction it got (sticker `file_unique_id` or meme ID) under `media` in `messages.run`. `/admin` shows how many people used inline search, how many results they sent, and the queries most often followed by a choice. [Inline log](../backend/src/repository/inline_log.py)
 
+## Mailing-list archive
+
+`search_mail` searches the archive of the Google Group named in `MAIL_GROUP` (default `best-lviv`). Only the first message of each thread is embedded, into the Qdrant collection `QDRANT_MAIL_COLLECTION` (default `mail`). Replies stay in the `mail_messages` table, and `get_document` returns the whole thread. Attachments are not imported: results list their names and link to the message in Google Groups. Without a query, `search_mail` lists the newest threads of a period straight from PostgreSQL. [Mail import](../backend/src/ingestion/mail.py)
+
+Import a Google Takeout of the group from `backend/`. `load` parses the mbox into PostgreSQL without any API calls. `index` embeds first messages with the Gemini API and skips those already in the collection, so it can be resumed or run for one period first. It also removes messages that are no longer the first of their thread or have lost their text. It does not re-embed a message whose text changed, so after a parser change delete the collection and run `index` again. `--dry-run` reports messages, chunks and cl100k tokens without embedding.
+
+```bash
+uv run --env-file ../.env python -m src.ingestion.mail load /path/to/topics.mbox
+uv run --env-file ../.env python -m src.ingestion.mail index --since 2025-01-01 --dry-run
+uv run --env-file ../.env python -m src.ingestion.mail index --since 2025-01-01
+```
+
+Where the archive had already lost the Cyrillic (U+FFFD stored as `пїЅ` or `ï¿½`, or bare `�` in place of most letters), the message is kept without that text, so its thread is not embedded. Until the collection exists, a `search_mail` query reports the archive as unavailable.
+
 ## Sign in to agy
 
 The [backend entrypoint](../backend/docker/entrypoint.sh) starts D-Bus and gnome-keyring. The keyring lives in the agy home volume. Stop the backend before starting the interactive container so a single keyring daemon can access the volume during sign-in.

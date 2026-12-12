@@ -7,6 +7,7 @@ from llama_index.core.schema import MetadataMode, TextNode
 from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.http.models import (
+    Condition,
     CreateAlias,
     CreateAliasOperation,
     DeleteAlias,
@@ -56,6 +57,66 @@ def term_forms(term: str) -> list[str]:
 
 
 QDRANT_TIMEOUT = 30  # секунд
+VECTOR_SIZE = 3072  # gemini-embedding-2
+# Найбільша частота назви, за якої для неї ще йде окремий запит. Стала, а
+# не 4 × limit: інакше MCP з limit 8 відкидав прізвища, які бот з limit 25
+# бере. У журналі MCP 26 зі 102 викликів із назвами лишались без жодної,
+# і в трьох векторний топ-8 не мав жодного фрагмента з людиною з питання.
+RARE_MAX_DF = 100
+
+
+def term_filter(term: str, fields: tuple[str, ...] = ("text",)) -> Filter:
+    """Фрагмент містить назву в будь-якому з написань (`term_forms`) у
+    будь-якому з полів `fields`."""
+    return Filter(
+        should=[
+            FieldCondition(key=field, match=MatchText(text=form))
+            for form in term_forms(term)
+            for field in fields
+        ]
+    )
+
+
+async def rare_terms(
+    client: AsyncQdrantClient,
+    collection: str,
+    terms: list[str],
+    allowed: list[Condition],
+    max_df: int = RARE_MAX_DF,
+    fields: tuple[str, ...] = ("text",),
+) -> list[str]:
+    """Лишає до двох найрідкісніших назв із тих, що взагалі є в колекції.
+
+    Поріг не про якість — окремий запит на кожну назву й так не дає
+    частій витіснити рідку. Він про те, чи є сенс платити за назву
+    місцем у контексті. Запит із фільтром повертає щонайбільше limit
+    із df тих чанків, що містять слово, тобто показує min(df, limit) / df
+    від усіх згадок. Для бота (limit 25) поріг 100 — це щонайменше
+    чверть, ще пошук. За df 324 («Notion») це 8%, тобто вже просто
+    перетасовка того, що й так знайшлося без фільтра. Для MCP (limit 8)
+    частка менша, але прізвище з df 40–90 часто взагалі не потрапляє у
+    векторний топ, і тоді ці 8 фрагментів — єдині про людину.
+
+    Нуль відсікаємо з іншої причини: якщо модель дала форму, якої в базі
+    немає, запит із таким фільтром вернув би порожнечу.
+
+    Рахується лише в `allowed`: інакше частота слова в закритих дисках і
+    впливала б на пошук, і видавала б, що таке слово там є.
+    """
+    if not terms:
+        return []
+
+    async def _count(term: str) -> tuple[str, int]:
+        res = await client.count(
+            collection_name=collection,
+            count_filter=Filter(must=[*allowed, term_filter(term, fields)]),
+        )
+        return term, res.count
+
+    counts = await asyncio.gather(*(_count(t) for t in dict.fromkeys(terms)))
+    usable = [(term, cnt) for term, cnt in counts if 0 < cnt <= max_df]
+    usable.sort(key=lambda pair: pair[1])
+    return [term for term, _ in usable[:2]]
 
 
 class QdrantRepository:
@@ -75,11 +136,7 @@ class QdrantRepository:
     # питання, і щоразу по-іншому після reindex — заміри бонусу між прогонами
     # тоді не порівнянні (`research/qdrant-exact/`). Переглянути від ~100 тис. точок.
     EXACT = SearchParams(exact=True)
-    # Найбільша частота назви, за якої для неї ще йде окремий запит. Стала, а
-    # не 4 × limit: інакше MCP з limit 8 відкидав прізвища, які бот з limit 25
-    # бере. У журналі MCP 26 зі 102 викликів із назвами лишались без жодної,
-    # і в трьох векторний топ-8 не мав жодного фрагмента з людиною з питання.
-    RARE_MAX_DF = 100
+    RARE_MAX_DF = RARE_MAX_DF
 
     def __init__(
         self,
@@ -137,12 +194,14 @@ class QdrantRepository:
         points = sorted(results.points, key=ranked, reverse=True)[:limit]
         seen = {point.id for point in points}
 
-        for term in await self._rare_terms(terms or [], self.RARE_MAX_DF, allowed):
+        for term in await rare_terms(
+            self.qdrant_client, self.alias, terms or [], [allowed], self.RARE_MAX_DF
+        ):
             filtered = await self.qdrant_client.query_points(
                 collection_name=self.alias,
                 query=query_vector,
                 limit=limit,
-                query_filter=Filter(must=[allowed, self._term_filter(term)]),
+                query_filter=Filter(must=[allowed, term_filter(term)]),
                 search_params=self.EXACT,
             )
             for point in filtered.points:
@@ -158,16 +217,6 @@ class QdrantRepository:
             for point in points
             if point.payload is not None
         ]
-
-    @staticmethod
-    def _term_filter(term: str) -> Filter:
-        """Фрагмент містить назву в будь-якому з написань (`term_forms`)."""
-        return Filter(
-            should=[
-                FieldCondition(key="text", match=MatchText(text=form))
-                for form in term_forms(term)
-            ]
-        )
 
     @staticmethod
     def _scope_filter(scopes: list[str]) -> FieldCondition:
@@ -298,7 +347,7 @@ class QdrantRepository:
         await self.qdrant_client.create_collection(
             collection_name=name,
             vectors_config=VectorParams(
-                size=3072,
+                size=VECTOR_SIZE,
                 distance=Distance.COSINE,
             ),
         )
@@ -408,42 +457,6 @@ class QdrantRepository:
             )
 
         return len(points)
-
-    async def _rare_terms(
-        self, terms: list[str], max_df: int, allowed: FieldCondition
-    ) -> list[str]:
-        """Лишає до двох найрідкісніших назв із тих, що взагалі є в базі.
-
-        Поріг не про якість — окремий запит на кожну назву й так не дає
-        частій витіснити рідку. Він про те, чи є сенс платити за назву
-        місцем у контексті. Запит із фільтром повертає щонайбільше limit
-        із df тих чанків, що містять слово, тобто показує min(df, limit) / df
-        від усіх згадок. Для бота (limit 25) поріг 100 — це щонайменше
-        чверть, ще пошук. За df 324 («Notion») це 8%, тобто вже просто
-        перетасовка того, що й так знайшлося без фільтра. Для MCP (limit 8)
-        частка менша, але прізвище з df 40–90 часто взагалі не потрапляє у
-        векторний топ, і тоді ці 8 фрагментів — єдині про людину.
-
-        Нуль відсікаємо з іншої причини: якщо модель дала форму, якої в базі
-        немає, запит із таким фільтром вернув би порожнечу.
-
-        Рахується лише в дозволеному: інакше частота слова в закритих
-        дисках і впливала б на пошук, і видавала б, що таке слово там є.
-        """
-        if not terms:
-            return []
-
-        async def _count(term: str) -> tuple[str, int]:
-            res = await self.qdrant_client.count(
-                collection_name=self.alias,
-                count_filter=Filter(must=[allowed, self._term_filter(term)]),
-            )
-            return term, res.count
-
-        counts = await asyncio.gather(*(_count(t) for t in dict.fromkeys(terms)))
-        usable = [(term, cnt) for term, cnt in counts if 0 < cnt <= max_df]
-        usable.sort(key=lambda pair: pair[1])
-        return [term for term, _ in usable[:2]]
 
     async def _cleanup_old_collections(self) -> int:
         """Видаляє старі колекції цього аліасу, крім поточної.
