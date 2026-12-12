@@ -165,3 +165,44 @@ def test_gmail_connector_pages_and_decodes_raw():
     ids, got = asyncio.run(run())
     assert ids == ["1", "2"]
     assert got == (letter, "ff")
+
+
+def test_problems_flag_errors_and_long_silence_only_when_enabled():
+    now = datetime(2026, 12, 20, tzinfo=UTC)
+    fresh = {"enabled": True, "newest": "2026-12-12T12:00:00+00:00", "last_result": {}}
+    assert mail_sync.problems(fresh, now) == {}
+    stale = {**fresh, "newest": "2026-12-01T12:00:00+00:00"}
+    assert "від 01.12" in mail_sync.problems(stale, now)["Синк розсилки"]
+    failed = {**fresh, "last_result": {"error": "RefreshError('invalid_grant')"}}
+    assert mail_sync.problems(failed, now) == {
+        "Синк розсилки": "RefreshError('invalid_grant')"
+    }
+    assert mail_sync.problems({**stale, "enabled": False}, now) == {}
+
+
+def test_state_joins_last_run_settings_and_newest_letter(monkeypatch):
+    class Row:
+        value = {
+            "last_finished": "2026-12-12T12:05:00+00:00",
+            "last_result": {"listed": 3},
+        }
+
+    class Db:
+        async def get(self, model, key):
+            assert key == mail_sync.KEY
+            return Row()
+
+    async def newest(db):
+        return datetime(2026, 12, 12, 12, tzinfo=UTC)
+
+    monkeypatch.setattr(mail_sync.mail_rows, "newest_date", newest)
+    monkeypatch.setattr(mail_sync.settings, "GMAIL_TOKEN_JSON", "token")
+    monkeypatch.setattr(mail_sync.settings, "MAIL_SYNC_MINUTES", 60)
+    state = asyncio.run(mail_sync.get_state(Db()))
+    assert state == {
+        "last_finished": "2026-12-12T12:05:00+00:00",
+        "last_result": {"listed": 3},
+        "enabled": True,
+        "minutes": 60,
+        "newest": "2026-12-12T12:00:00+00:00",
+    }

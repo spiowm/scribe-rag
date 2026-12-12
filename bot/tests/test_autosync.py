@@ -42,3 +42,41 @@ def test_running_sync_keeps_previous_result():
     )
     assert "Синк від 23.11 03:00 ще триває." in text
     assert "завершено 22.11 03:09" in text
+
+
+def test_mail_sync_line_shows_counts_and_newest_letter():
+    text = render_autosync(
+        {
+            "hours": 0,
+            "mail": {
+                "enabled": True,
+                "minutes": 60,
+                "newest": "2026-12-12T12:00:00+00:00",
+                "last_finished": "2026-12-12T12:05:00+00:00",
+                "last_result": {"listed": 22, "indexed": 1, "foreign": 0, "broken": 0},
+            },
+        }
+    )
+    assert (
+        "📬 ✓ Розсилка кожні 60 хв, останній синк 12.12 14:05: "
+        "листів у вікні 22, нових тредів 1; найновіший лист 12.12 14:00"
+    ) in text
+
+
+def test_mail_sync_line_shows_error_and_disabled():
+    error = render_autosync(
+        {
+            "hours": 0,
+            "mail": {
+                "enabled": True,
+                "minutes": 60,
+                "last_finished": "2026-12-12T12:05:00+00:00",
+                "last_result": {"error": "RefreshError('invalid_grant')"},
+            },
+        }
+    )
+    assert (
+        "📬 ✗ Розсилка, 12.12 14:05: RefreshError(&#x27;invalid_grant&#x27;)" in error
+    )
+    off = render_autosync({"hours": 0, "mail": {"enabled": False, "newest": None}})
+    assert "📬 Синк розсилки вимкнено." in off
