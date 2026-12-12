@@ -1,7 +1,7 @@
 import html
 
 import httpx
-from aiogram import F, Router, types
+from aiogram import Bot, F, Router, types
 from aiogram.filters import Command
 from aiogram.types import KeyboardButton, ReplyKeyboardMarkup, ReplyKeyboardRemove
 
@@ -30,38 +30,44 @@ starter_kb = ReplyKeyboardMarkup(
 )
 
 
-# Що вміє бот: після /start, після підтвердження членства й на /help.
-# HTML, бо в звичайному повідомленні rich-розмітка не потрібна.
-HELP = (
-    "🤖 <b>Я асистент BEST Lviv</b>\n"
-    "Знаю про людей, івенти, процеси й документи осередку: шукаю в Notion, "
-    "на дисках, до яких маєш доступ, і в архіві розсилки.\n"
-    "\n"
-    "💬 <b>Як питати</b>\n"
-    "Розмову пам'ятаю, тож можна уточнювати.\n"
-    "<i>Думання</i> — що я шукав, 📚 <i>Джерела</i> — звідки відповідь. "
-    "Тапни, щоб розгорнути.\n"
-    "👍 / 👎 під відповіддю допомагають мені ставати кращим.\n"
-    "\n"
-    "🔎 <b>В інших чатах</b>\n"
-    "Набери мій нік і слово, щоб вставити стікер, або нік і <code>?запит</code>, "
-    "щоб поділитися посиланням на документ.\n"
-    "\n"
-    "⌨️ <b>Команди</b>\n"
-    "/new — нова розмова з чистого аркуша\n"
-    "/drives — де я шукаю, вмикай і вимикай диски\n"
-    "/mcp_login — база BEST Lviv у твоєму Claude, Gemini чи ChatGPT\n"
-    "/help — ця підказка"
-)
+def help_text(username: str) -> str:
+    """Що вміє бот: після /start, після підтвердження членства й на /help.
+
+    HTML, бо в звичайному повідомленні rich-розмітка не потрібна. Нік береться
+    з getMe, бо в стенда й проду різні боти, і стоїть окремим рядком у
+    <code>: такий текст Telegram копіює одним тапом.
+    """
+    return (
+        "🤖 <b>Я асистент BEST Lviv</b>\n"
+        "Знаю про людей, івенти, процеси й документи осередку: шукаю в Notion, "
+        "на дисках, до яких маєш доступ, і в архіві розсилки.\n"
+        "\n"
+        "💬 <b>Як питати</b>\n"
+        "Розмову пам'ятаю, тож можна уточнювати.\n"
+        "<i>Думання</i> — що я шукав, 📚 <i>Джерела</i> — звідки відповідь. "
+        "Тапни, щоб розгорнути.\n"
+        "👍 / 👎 під відповіддю допомагають мені ставати кращим.\n"
+        "\n"
+        "🔎 <b>В інших чатах</b>\n"
+        "Набери мій нік і слово, щоб вставити стікер, або нік і <code>?запит</code>, "
+        "щоб поділитися посиланням на документ.\n"
+        f"<code>@{username}</code>\n"
+        "\n"
+        "⌨️ <b>Команди</b>\n"
+        "/new — нова розмова з чистого аркуша\n"
+        "/drives — де я шукаю, вмикай і вимикай диски\n"
+        "/mcp_login — база BEST Lviv у твоєму Claude, Gemini чи ChatGPT\n"
+        "/help — ця підказка"
+    )
 
 
 @router.message(Command("help"))
-async def cmd_help(message: types.Message):
-    await message.reply(HELP, parse_mode="HTML")
+async def cmd_help(message: types.Message, bot: Bot):
+    await message.reply(help_text((await bot.me()).username or ""), parse_mode="HTML")
 
 
 @router.message(F.contact)
-async def on_contact(message: types.Message, api_client: ApiClient):
+async def on_contact(message: types.Message, api_client: ApiClient, bot: Bot):
     if message.from_user is None or message.contact is None:
         return
     c = message.contact
@@ -93,7 +99,7 @@ async def on_contact(message: types.Message, api_client: ApiClient):
 
     await message.answer(
         f"Вітаю, {html.escape(user.first_name)}! Доступ відкрито.\n\n"
-        f"{HELP}\n\n"
+        f"{help_text((await bot.me()).username or '')}\n\n"
         "Тицьни питання знизу, щоб спробувати, або пиши своє.",
         parse_mode="HTML",
         reply_markup=starter_kb,

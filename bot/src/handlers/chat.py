@@ -6,7 +6,7 @@ import time
 import httpx
 from aiogram import Bot, Router, types
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import InputRichMessage
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputRichMessage
 from aiogram.utils.chat_action import ChatActionSender
 
 from src import rich
@@ -21,6 +21,20 @@ router = Router()
 # Ліміт підпису в Телеграма — 1024 символи. Заміряно по корпусу: підпис із
 # каналу доходить до 858, тож обрізаємо з запасом і в ліміт не впираємось.
 CAPTION_MAX = 400
+
+# Кнопка під мемом вставляє ім'я бота в поле вводу цього ж чату й одразу
+# відкриває інлайн-видачу стікерів: так само діє плашка «via @бот», яку бот
+# своєму повідомленню поставити не може. Порожній запит дає видачу за
+# замовчуванням, тож людина бачить стікери без жодного слова.
+SEARCH_KEYBOARD = InlineKeyboardMarkup(
+    inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="🔍 Шукати стікери", switch_inline_query_current_chat=""
+            )
+        ]
+    ]
+)
 
 
 def meme_caption(event: dict) -> str:
@@ -42,12 +56,15 @@ def meme_caption(event: dict) -> str:
 async def send_waiting_media(message: types.Message, event: dict) -> None:
     try:
         if event["type"] == "sticker":
-            await message.answer_sticker(sticker=event["file_id"])
+            await message.answer_sticker(
+                sticker=event["file_id"], reply_markup=SEARCH_KEYBOARD
+            )
         else:
             await message.answer_photo(
                 photo=event["url"],
                 caption=meme_caption(event),
                 parse_mode="HTML",
+                reply_markup=SEARCH_KEYBOARD,
             )
     except Exception:
         logger.warning("Медіа під час очікування не надіслано", exc_info=True)

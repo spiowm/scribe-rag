@@ -44,7 +44,7 @@ The backend syncs Notion and Drive and then refreshes drive permissions on its o
 
 ## Sticker catalog
 
-The optional sticker catalog enables inline search for linked BEST members and lets the bot send a relevant sticker while it generates a private-chat reply. Inline search uses all cataloged stickers. Automatic selection offers a model stickers with `standalone_score == 3` and the closest photo memes, so every private reply gets a reaction (details below).
+The optional sticker catalog enables inline search for linked BEST members and lets the bot send a relevant sticker while it generates a private-chat reply. Inline search uses all cataloged stickers. Automatic selection offers a model stickers with `standalone_score == 3` and the closest photo memes, so every private reply gets a reaction (details below). The reaction carries a button that opens inline sticker search in the same chat, the way the `via @bot` label on an inline result does, so people discover the search.
 
 Build the catalog from the prepared data and Gemini cache in the `best-stickers` project. Set `--env-file` to a protected file with the target bot token. Telegram file IDs are specific to that bot. [Telegram Bot API](https://core.telegram.org/bots/api#sending-files)
 
