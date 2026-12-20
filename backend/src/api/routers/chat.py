@@ -15,7 +15,7 @@ from src.generation.prompts import drive_context
 from src.generation.sources import tag_sources
 from src.generation.tools import TOOLS
 from src.models.user import User
-from src.repository import access, chats
+from src.repository import access, chats, users
 from src.vectorstore.memes import MemeRepository
 
 router = APIRouter(
@@ -38,11 +38,14 @@ MEDIA_TIMEOUT = 10.0
 
 
 async def pick_media(
-    memes: MemeRepository, text: str, user_id: int, bot_id: int | None
+    memes: MemeRepository, text: str, user: User, bot_id: int | None
 ) -> dict | None:
+    if not user.stickers_enabled:
+        # Людина вимкнула реакції (/stickers): ні ембедингу, ні виклику моделі.
+        return None
     try:
         async with asyncio.timeout(MEDIA_TIMEOUT):
-            return await memes.pick(text, user_id, bot_id)
+            return await memes.pick(text, user.id, bot_id)
     except TimeoutError:
         return None
     except Exception as exc:
@@ -132,6 +135,15 @@ async def new_session(
     await chats.create_session(db, user.id)
 
 
+@router.post("/stickers")
+async def toggle_stickers(
+    user: User = Depends(get_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Вмикає або вимикає стікер чи мем перед відповіддю."""
+    return {"enabled": await users.toggle_stickers(db, user)}
+
+
 @router.post("/stream")
 async def process_message_stream(
     request: ChatRequest,
@@ -170,7 +182,7 @@ async def process_message_stream(
     async def stream():
         task = asyncio.create_task(run())
         media = asyncio.create_task(
-            pick_media(memes, request.message, user.id, request.bot_id)
+            pick_media(memes, request.message, user, request.bot_id)
         )
         getter = asyncio.create_task(events.get())
         pending = {task, getter, media}

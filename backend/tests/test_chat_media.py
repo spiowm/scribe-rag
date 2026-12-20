@@ -9,8 +9,8 @@ from src.api.routers import chat
 from src.api.schemas import ChatRequest
 
 
-@pytest.mark.parametrize("media", ["ready", "slow", "failure"])
-def test_media_does_not_block_status_or_reply(media, monkeypatch):
+def stub_chat(monkeypatch) -> AsyncMock:
+    """Заглушки БД і доступів; повертає add_message, щоб звірити запис."""
     monkeypatch.setattr(
         chat.chats,
         "get_or_create_session",
@@ -21,13 +21,18 @@ def test_media_does_not_block_status_or_reply(media, monkeypatch):
         "get_history_window",
         AsyncMock(return_value=chat.chats.Window([], 0, False)),
     )
-    monkeypatch.setattr(
-        chat.chats, "add_message", AsyncMock(return_value=SimpleNamespace(id=1))
-    )
+    add_message = AsyncMock(return_value=SimpleNamespace(id=1))
+    monkeypatch.setattr(chat.chats, "add_message", add_message)
     monkeypatch.setattr(chat.access, "caller", AsyncMock(return_value=(None, [])))
     monkeypatch.setattr(chat.access, "drive_facts", AsyncMock(return_value=None))
     monkeypatch.setattr(chat, "drive_context", lambda _: "")
     monkeypatch.setattr(chat, "tag_sources", AsyncMock(return_value="Відповідь"))
+    return add_message
+
+
+@pytest.mark.parametrize("media", ["ready", "slow", "failure"])
+def test_media_does_not_block_status_or_reply(media, monkeypatch):
+    stub_chat(monkeypatch)
 
     async def exercise():
         finish_reply = asyncio.Event()
@@ -53,7 +58,7 @@ def test_media_does_not_block_status_or_reply(media, monkeypatch):
             ChatRequest(telegram_id=7, message="Хто такий Тестчук?", bot_id=1),
             chain=SimpleNamespace(mongo=None, generate_reply=generate),
             db=None,
-            user=SimpleNamespace(id=7),
+            user=SimpleNamespace(id=7, stickers_enabled=True),
             memes=SimpleNamespace(pick=pick),
         )
         stream = response.body_iterator
@@ -84,3 +89,30 @@ def test_media_does_not_block_status_or_reply(media, monkeypatch):
             await stream.aclose()
 
     asyncio.run(exercise())
+
+
+def test_disabled_stickers_skip_media(monkeypatch):
+    """Після /stickers добір не запускається й реакція не пишеться в запис."""
+    add_message = stub_chat(monkeypatch)
+    pick = AsyncMock(return_value={"type": "sticker", "file_id": "fixture"})
+
+    async def generate(*args, on_event, **kwargs):
+        # Пауза дає задачі медіа завершитись раніше за відповідь.
+        await asyncio.sleep(0.05)
+        return "Відповідь"
+
+    async def exercise():
+        response = await chat.process_message_stream(
+            ChatRequest(telegram_id=7, message="Хто такий Тестчук?", bot_id=1),
+            chain=SimpleNamespace(mongo=None, generate_reply=generate),
+            db=None,
+            user=SimpleNamespace(id=7, stickers_enabled=False),
+            memes=SimpleNamespace(pick=pick),
+        )
+        return [json.loads(line) async for line in response.body_iterator]
+
+    events = asyncio.run(exercise())
+    assert [event["type"] for event in events] == ["reply"]
+    pick.assert_not_called()
+    record = add_message.await_args_list[-1].args[4]
+    assert "media" not in record

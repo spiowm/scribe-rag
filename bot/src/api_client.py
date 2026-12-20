@@ -118,6 +118,17 @@ class ApiClient:
         response.raise_for_status()
         return response.json()
 
+    async def toggle_stickers(self, telegram_id: int) -> bool | None:
+        """Перемикає стікер чи мем перед відповіддю; новий стан. None — номер
+        не підтверджено."""
+        response = await self._client.post(
+            "/chat/stickers", json={"telegram_id": telegram_id}
+        )
+        if response.status_code == 403:
+            return None
+        response.raise_for_status()
+        return response.json()["enabled"]
+
     async def chat_stream(
         self, message: str, telegram_id: int, bot_id: int | None = None
     ):
