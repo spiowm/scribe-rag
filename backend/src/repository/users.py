@@ -14,3 +14,10 @@ async def create_user(db: AsyncSession, user: User) -> User:
     await db.commit()
     await db.refresh(user)
     return user
+
+
+async def toggle_stickers(db: AsyncSession, user: User) -> bool:
+    """Перемикає стікер чи мем перед відповіддю й повертає новий стан."""
+    user.stickers_enabled = not user.stickers_enabled
+    await db.commit()
+    return user.stickers_enabled

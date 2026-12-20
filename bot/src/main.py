@@ -63,6 +63,7 @@ async def on_startup(dispatcher: Dispatcher, bot: Bot) -> None:
         BotCommand(command="start", description="Старт"),
         BotCommand(command="new", description="Нова розмова"),
         BotCommand(command="drives", description="Де шукати"),
+        BotCommand(command="stickers", description="Стікери у відповідях: вимк/увімк"),
         BotCommand(command="mcp_login", description="Код входу для MCP"),
         BotCommand(command="help", description="Що я вмію"),
     ]

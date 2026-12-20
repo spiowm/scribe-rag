@@ -89,3 +89,15 @@ async def cmd_new(message: types.Message, api_client: ApiClient):
     assert message.from_user
     await api_client.new_session(message.from_user.id)
     await message.reply("Нова розмова розпочата")
+
+
+@router.message(Command("stickers"))
+async def cmd_stickers(message: types.Message, api_client: ApiClient):
+    assert message.from_user
+    enabled = await api_client.toggle_stickers(message.from_user.id)
+    if enabled is None:
+        await message.reply("Спершу підтверди, що ти член BEST Lviv: /start")
+    elif enabled:
+        await message.reply("Стікери й меми знову з тобою. /stickers — вимкнути")
+    else:
+        await message.reply("Стікери й меми вимкнено. /stickers — увімкнути знову")

@@ -56,6 +56,7 @@ def help_text(username: str) -> str:
         "⌨️ <b>Команди</b>\n"
         "/new — нова розмова з чистого аркуша\n"
         "/drives — де я шукаю, вмикай і вимикай диски\n"
+        "/stickers — вимкнути чи ввімкнути стікери й меми у відповідях\n"
         "/mcp_login — база BEST Lviv у твоєму Claude, Gemini чи ChatGPT\n"
         "/help — ця підказка"
     )

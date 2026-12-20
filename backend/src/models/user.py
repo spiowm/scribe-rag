@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, String, func
+from sqlalchemy import BigInteger, String, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
@@ -16,3 +16,5 @@ class User(Base):
     last_name: Mapped[str] = mapped_column(String, nullable=False)
     phone_number: Mapped[str] = mapped_column(String, nullable=False)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Стікер чи мем перед відповіддю; людина вимикає його командою /stickers.
+    stickers_enabled: Mapped[bool] = mapped_column(server_default=true())
