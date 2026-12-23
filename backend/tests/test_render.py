@@ -41,6 +41,13 @@ def test_repeated_fragment_note_does_not_hide_document_link():
     assert "[той самий фрагмент уже є]\n\n[…]\n\nновий" in text
 
 
+def test_repeated_letter_keeps_its_place_without_text():
+    repeated = {"source_id": "mail:1", "title": "МВ", "note": "той самий фрагмент"}
+    text = result_text("search_mail", {}, {"page": 1, "results": [repeated]}, LIMITS)
+    assert '<letter index="1" title="МВ" source_id="mail:1">' in text
+    assert "[той самий фрагмент]" in text
+
+
 def test_errors_notes_and_empty_search_stay_readable():
     assert (
         result_text("search_mail", {}, {"error": "недоступно"}, LIMITS)

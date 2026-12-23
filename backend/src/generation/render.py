@@ -16,7 +16,8 @@ def _attrs(**values) -> str:
 
 
 def _fragment(item: dict) -> str:
-    if "note" in item:  # фрагмент уже був у цій розмові (`chain._drop_seen_chunks`)
+    # Фрагмент чи лист уже був у цій розмові (`chain._drop_seen_chunks`)
+    if "note" in item:
         return f"[{item['note']}]"
     # Назва розділу мінетсів — рядком над текстом: сам фрагмент її здебільшого
     # не містить, а без неї не видно, чиї це вибори чи звітність.
@@ -69,14 +70,14 @@ def mail_as_text(result: dict, per_page: int) -> str:
         head = _attrs(
             index=index,
             title=item["title"],
-            url=item["url"],
-            date=item["date"],
-            author=item["author"],
-            replies=item["replies"],
+            url=item.get("url"),
+            date=item.get("date"),
+            author=item.get("author"),
+            replies=item.get("replies"),
             attachments=item.get("attachments"),
             source_id=item["source_id"],
         )
-        blocks.append(f"<letter {head}>\n{item['text']}\n</letter>")
+        blocks.append(f"<letter {head}>\n{_fragment(item)}\n</letter>")
     return "\n\n".join(blocks)
 
 
