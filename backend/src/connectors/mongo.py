@@ -1,3 +1,4 @@
+import hashlib
 import re
 from datetime import datetime
 
@@ -92,6 +93,19 @@ def vp_short(text: str) -> str:
     return text
 
 
+def card_key(member: dict) -> str:
+    """Ключ людини в посиланні з картки інфобук-бота (`t.me/<бот>?start=ib_<ключ>`).
+
+    Не `_id`: імпорт довідника щоночі перестворює колекцію, і вчорашня картка
+    вказувала б у нікуди. Не нік: він змінюється і є не в усіх. Хеш телефону
+    легко перебрати, а хеш імені не каже нічого, чого немає на самій картці.
+    Та сама формула — в інфобук-боті, `assistant_link`; міняти лише разом.
+    """
+    name = f"{member.get('last_name') or ''} {member.get('first_name') or ''}"
+    normalized = " ".join(name.split()).lower()
+    return hashlib.sha256(normalized.encode()).hexdigest()[:16]
+
+
 class MongoConnector:
     def __init__(self, uri: str, db_name: str, collection_name: str):
         self._client = AsyncMongoClient(uri)
@@ -102,6 +116,12 @@ class MongoConnector:
 
     async def find_member_by_phone(self, phone: str) -> dict | None:
         return await self._members.find_one({"phone_number": phone})
+
+    async def find_member_by_card(self, key: str) -> dict | None:
+        """Людина з картки інфобук-бота. Ключ у базі не зберігається, бо його
+        стер би імпорт, а перебрати кілька сотень імен — мілісекунди."""
+        names = self._members.find({}, {"_id": 0, "first_name": 1, "last_name": 1})
+        return await anext((m async for m in names if card_key(m) == key), None)
 
     async def search_members(self, name: str, limit: int = 5) -> list[dict]:
         """Шукає членів за фрагментом імені або за ніком Telegram.

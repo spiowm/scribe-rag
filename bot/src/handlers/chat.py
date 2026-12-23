@@ -72,10 +72,26 @@ async def send_waiting_media(message: types.Message, event: dict) -> None:
 
 @router.message()
 async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
-    async with ChatActionSender.typing(chat_id=message.chat.id, bot=bot):
-        if message.from_user is None or message.text is None:
-            return
+    if message.from_user is None or message.text is None:
+        return
+    await ask(message, message.text, api_client, bot)
 
+
+async def ask(
+    message: types.Message,
+    text: str,
+    api_client: ApiClient,
+    bot: Bot,
+    source: str | None = None,
+    reply_to: types.Message | None = None,
+) -> None:
+    """Ставить питання бекенду й відповідає на `reply_to` (типово на `message`).
+
+    Текст окремо, бо питання з картки інфобук-бота людина не набирала: її
+    повідомлення там — /start або контакт, а питання написав бот.
+    """
+    assert message.from_user
+    async with ChatActionSender.typing(chat_id=message.chat.id, bot=bot):
         async def draft(text: str) -> None:
             """Чернетка «Думаю…» — окраса, і її збій не має валити відповідь.
 
@@ -113,7 +129,10 @@ async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
             # спить дві секунди перед першим малюнком — так картинка
             # виявляється в чаті першою. Проміжок прикриває індикатор набору.
             async for event in api_client.chat_stream(
-                message=message.text, telegram_id=message.from_user.id, bot_id=bot.id
+                message=text,
+                telegram_id=message.from_user.id,
+                bot_id=bot.id,
+                source=source,
             ):
                 if event["type"] == "status":
                     state = event["text"]
@@ -128,7 +147,9 @@ async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
                     await message.reply(
                         "Вибач, зараз не можу відповісти. Спробуй трохи пізніше."
                     )
-                    await alert(bot, message, event.get("text") or "ланцюг упав")
+                    await alert(
+                        bot, message, event.get("text") or "ланцюг упав", text
+                    )
                     return
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 429:
@@ -142,7 +163,9 @@ async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
             await message.reply(
                 "Вибач, зараз не можу відповісти. Спробуй трохи пізніше."
             )
-            await alert(bot, message, f"бекенд віддав {exc.response.status_code}")
+            await alert(
+                bot, message, f"бекенд віддав {exc.response.status_code}", text
+            )
             return
         except Exception as exc:
             # Бекенд ліг, таймаут, обрив стріму: раніше це вилітало з хендлера
@@ -151,7 +174,7 @@ async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
             await message.reply(
                 "Вибач, зараз не можу відповісти. Спробуй трохи пізніше."
             )
-            await alert(bot, message, f"{type(exc).__name__}: {exc}")
+            await alert(bot, message, f"{type(exc).__name__}: {exc}", text)
             return
         finally:
             tick.cancel()
@@ -163,7 +186,7 @@ async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
         return
     logger.info("reply: %d символів, починається з %r", len(reply), reply[:80])
     try:
-        await message.reply_rich(
+        await (reply_to or message).reply_rich(
             rich_message=InputRichMessage(markdown=rich.prepare(reply)),
             reply_markup=keyboard(answer_id) if answer_id else None,
         )
@@ -171,7 +194,7 @@ async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
         # Решту збоїв розбору наперед не передбачити, а готова відповідь
         # важливіша за розмітку, тож вона йде голим текстом.
         logger.warning("markdown не розібрався, відповідь іде текстом", exc_info=True)
-        await message.reply_rich(
+        await (reply_to or message).reply_rich(
             rich_message=InputRichMessage(html=rich.plain(reply)),
             reply_markup=keyboard(answer_id) if answer_id else None,
         )

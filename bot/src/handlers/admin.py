@@ -34,7 +34,7 @@ TOOLS = {
 }
 
 
-async def alert(bot: Bot, message: types.Message, reason: str) -> None:
+async def alert(bot: Bot, message: types.Message, reason: str, question: str) -> None:
     """Каже власнику, що комусь не відповіли.
 
     AGY_FALLBACK_TO_API вимкнений, тож збій це не дорожча відповідь, а
@@ -52,7 +52,7 @@ async def alert(bot: Bot, message: types.Message, reason: str) -> None:
     text = (
         "⚠️ <b>Бот не відповів</b>\n\n"
         f"Кому: {html.escape(who)}\n"
-        f"Питання: {html.escape((message.text or '')[:200])}\n"
+        f"Питання: {html.escape(question[:200])}\n"
         f"Причина: {html.escape(reason[:300])}"
     )
     try:

@@ -3,9 +3,11 @@ import html
 import httpx
 from aiogram import Bot, F, Router, types
 from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
 from aiogram.types import KeyboardButton, ReplyKeyboardMarkup, ReplyKeyboardRemove
 
 from src.api_client import ApiClient
+from src.handlers.card import PENDING, ask_about_card
 
 router = Router()
 
@@ -68,7 +70,9 @@ async def cmd_help(message: types.Message, bot: Bot):
 
 
 @router.message(F.contact)
-async def on_contact(message: types.Message, api_client: ApiClient, bot: Bot):
+async def on_contact(
+    message: types.Message, api_client: ApiClient, bot: Bot, state: FSMContext
+):
     if message.from_user is None or message.contact is None:
         return
     c = message.contact
@@ -96,6 +100,18 @@ async def on_contact(message: types.Message, api_client: ApiClient, bot: Bot):
             "і тоді натисни /start ще раз.",
             reply_markup=ReplyKeyboardRemove(),
         )
+        return
+
+    if key := (await state.get_data()).get(PENDING):
+        # Людина прийшла з картки інфобук-бота: спершу відповідь, по яку прийшла.
+        await state.clear()
+        await message.answer(
+            f"Вітаю, {html.escape(user.first_name)}! Доступ відкрито. "
+            "Що я ще вмію — /help",
+            parse_mode="HTML",
+            reply_markup=starter_kb,
+        )
+        await ask_about_card(message, key, api_client, bot)
         return
 
     await message.answer(
