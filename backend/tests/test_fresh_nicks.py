@@ -98,3 +98,13 @@ def test_person_is_found_by_nick_missing_from_infobook(monkeypatch):
 
 def test_unknown_name_does_not_go_through_nicks(monkeypatch):
     assert find(monkeypatch, "Невідоменко", [], linked("new_nick"))["matched"] == 0
+
+
+def test_stale_nicks_list():
+    people = [linked("new_nick"), linked("SAME_nick", "0000000002")]
+    same = {**MEMBER, "phone_number": ["0000000002"], "telegram_username": "same_nick"}
+    db = SimpleNamespace(scalars=AsyncMock(return_value=people))
+    mongo = SimpleNamespace(find_members_by_phones=AsyncMock(return_value=[MEMBER, same]))
+    assert asyncio.run(users.stale_nicks(db, mongo)) == [
+        {"name": "Прикладенко Олена", "infobook": "old_nick", "telegram": "new_nick"}
+    ]

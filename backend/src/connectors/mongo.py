@@ -113,6 +113,18 @@ class MongoConnector:
     async def find_member_by_phone(self, phone: str) -> dict | None:
         return await self._members.find_one({"phone_number": phone})
 
+    async def find_members_by_phones(self, phones: list[str]) -> list[dict]:
+        return await self._members.find(
+            {"phone_number": {"$in": phones}},
+            {
+                "_id": 0,
+                "first_name": 1,
+                "last_name": 1,
+                "phone_number": 1,
+                "telegram_username": 1,
+            },
+        ).to_list(None)
+
     async def search_members(self, name: str, limit: int = 5) -> list[dict]:
         """Шукає членів за фрагментом імені або за ніком Telegram.
         Повертає до limit найкращих збігів"""
