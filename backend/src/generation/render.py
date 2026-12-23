@@ -1,0 +1,103 @@
+"""Результати інструментів текстом для моделі: спільне для бота й MCP."""
+
+import json
+
+from src.generation.tools import Limits
+
+
+def _attrs(**values) -> str:
+    # Екранується лише лапка: читає це модель, а не парсер, і `&amp;` з
+    # посилання (`&` є в кожному четвертому) пішло б дослівно у відповідь.
+    return " ".join(
+        '{}="{}"'.format(k, str(v).replace('"', "&quot;"))
+        for k, v in values.items()
+        if v is not None and v != ""
+    )
+
+
+def _fragment(item: dict) -> str:
+    if "note" in item:  # фрагмент уже був у цій розмові (`chain._drop_seen_chunks`)
+        return f"[{item['note']}]"
+    # Назва розділу мінетсів — рядком над текстом: сам фрагмент її здебільшого
+    # не містить, а без неї не видно, чиї це вибори чи звітність.
+    if item.get("section"):
+        return f"[розділ: {item['section']}]\n{item['text']}"
+    return item["text"]
+
+
+def search_as_text(results: list[dict]) -> str:
+    """Фрагменти, згруповані за документом, у тегах <document>.
+
+    Теги на кожен документ радять і Anthropic, і Google. У JSON модель бачила б
+    екрановані переноси й лапки, а title, url і path — у кожному фрагменті знову:
+    на 8 фрагментах текст коротший на 13–19%. Markdown-роздільники не годяться:
+    сторінки Notion самі повні `#` і `---`.
+    """
+    docs: dict[str, list[dict]] = {}
+    for item in results:
+        docs.setdefault(item["source_id"], []).append(item)
+    blocks = []
+    for index, (source_id, items) in enumerate(docs.items(), 1):
+        # Перший фрагмент буває приміткою про повтор, без посилання й шляху.
+        first = next((item for item in items if "url" in item), items[0])
+        head = _attrs(
+            index=index,
+            title=first["title"],
+            url=first.get("url"),
+            path=first.get("path"),
+            source_id=source_id,
+        )
+        # Фрагменти одного документа не обовʼязково сусідні — розрив позначено.
+        body = "\n\n[…]\n\n".join(_fragment(item) for item in items)
+        blocks.append(f"<document {head}>\n{body}\n</document>")
+    return "\n\n".join(blocks)
+
+
+def mail_as_text(result: dict, per_page: int) -> str:
+    """Листи розсилки в тегах <letter>: дата, автор і відповіді — атрибутами."""
+    results = result["results"]
+    if not results:
+        return ""
+    blocks = []
+    first = (result.get("page", 1) - 1) * per_page
+    shown = f"показано {first + 1}–{first + len(results)}"
+    if "total" in result:
+        blocks.append(f"Усього листів: {result['total']}, {shown}.")
+    elif first:
+        blocks.append(f"Сторінка {result['page']}, {shown}.")
+    for index, item in enumerate(results, first + 1):
+        head = _attrs(
+            index=index,
+            title=item["title"],
+            url=item["url"],
+            date=item["date"],
+            author=item["author"],
+            replies=item["replies"],
+            attachments=item.get("attachments"),
+            source_id=item["source_id"],
+        )
+        blocks.append(f"<letter {head}>\n{item['text']}\n</letter>")
+    return "\n\n".join(blocks)
+
+
+def document_as_text(result: dict, source_id: str) -> str:
+    head = _attrs(
+        title=result["title"],
+        url=result["url"],
+        path=result.get("path"),
+        source_id=source_id,
+        last_edited=result.get("last_edited"),
+        part=f"{result['part']} з {result['parts_total']}",
+    )
+    return f"<document {head}>\n{result['text']}\n</document>"
+
+
+def result_text(tool: str, args: dict, result: dict, limits: Limits) -> str:
+    """Результат інструмента так, як його бачить модель; решта — JSON."""
+    if tool == "search_knowledge_base" and "results" in result:
+        return search_as_text(result["results"]) or "Нічого не знайдено."
+    if tool == "search_mail" and "results" in result:
+        return mail_as_text(result, limits.mail) or "Нічого не знайдено."
+    if tool == "get_document" and "text" in result:
+        return document_as_text(result, args.get("source_id", ""))
+    return json.dumps(result, ensure_ascii=False, default=str)

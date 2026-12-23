@@ -16,6 +16,7 @@ from src.connectors.mongo import MongoConnector
 from src.generation import agy_protocol, models_check, tools
 from src.generation.agy_process import AgyError, AgyProcess, write_settings
 from src.generation.prompts import BOT_PROMPT, user_context
+from src.generation.render import result_text
 from src.models.message import Message
 from src.vectorstore.mail import MailRepository
 from src.vectorstore.qdrant import QdrantRepository
@@ -23,6 +24,7 @@ from src.vectorstore.qdrant import QdrantRepository
 logger = logging.getLogger(__name__)
 
 KYIV = ZoneInfo("Europe/Kyiv")
+LIMITS = tools.Limits()
 NUM_ITERATIONS = 8  # складний шлях буває в 4 кроки — береться із запасом удвічі
 
 # Чим відповіли на цей запит — для інформаційного рядка під повідомленням.
@@ -58,7 +60,7 @@ def _note_result(entry: dict, result: dict) -> None:
 
     Сам текст не зберігається — це обсяг і зайві копії персональних даних.
     """
-    entry["chars"] = len(json.dumps(result, ensure_ascii=False, default=str))
+    entry["chars"] = len(result_text(entry["tool"], entry["args"], result, LIMITS))
     if "results" in result:
         # кілька фрагментів одного документа — один source_id
         entry["source_ids"] = list(
@@ -246,7 +248,7 @@ class RagChain:
 
         started = time.monotonic()
         try:
-            result = await spec.run(self, args, tools.Limits(), scopes)
+            result = await spec.run(self, args, LIMITS, scopes)
         except Exception as exc:
             entry["error"] = repr(exc)
             raise
@@ -313,9 +315,12 @@ class RagChain:
                             for name, args in step.calls
                         )
                     )
-                    pairs = [(name, r) for (name, _), r in zip(step.calls, results)]
+                    shown = [
+                        (name, result_text(name, args, r, LIMITS))
+                        for (name, args), r in zip(step.calls, results)
+                    ] + [(n, result_text(n, {}, e, LIMITS)) for n, e in step.errors]
                     text = agy_protocol.tool_results_message(
-                        pairs + step.errors, final=step_no == NUM_ITERATIONS
+                        shown, final=step_no == NUM_ITERATIONS
                     )
                 logger.warning(
                     "agy: вичерпано %d ітерацій, відповідаю зібраним", NUM_ITERATIONS

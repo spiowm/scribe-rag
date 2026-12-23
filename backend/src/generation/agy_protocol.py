@@ -112,15 +112,13 @@ def first_message(
     )
 
 
-def tool_results_message(results: list[tuple[str, dict]], final: bool = False) -> str:
+def tool_results_message(results: list[tuple[str, str]], final: bool = False) -> str:
     """Наступні повідомлення розмови: результати інструментів і правило ходу.
 
+    `results` — назва інструмента й текст із `render.result_text`.
     `final` — останній крок циклу: інструментів більше не даємо, лише відповідь.
     """
-    lines = [
-        f"[результат {name}] {json.dumps(result, ensure_ascii=False, default=str)}"
-        for name, result in results
-    ]
+    lines = [f"[результат {name}]\n{text}" for name, text in results]
     return (
         "=== Результати інструментів ===\n"
         + "\n\n".join(lines)
