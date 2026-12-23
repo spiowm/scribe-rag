@@ -47,6 +47,7 @@ def test_inline_documents_use_general_scope_and_group_by_document(monkeypatch):
     monkeypatch.setattr("src.repository.inline_log.record_search", record)
     app = FastAPI()
     app.dependency_overrides[get_db] = lambda: None
+    app.state.mongo = SimpleNamespace(recognise=AsyncMock(return_value=None))
     app.include_router(documents.router, dependencies=[Depends(internal_only)])
     app.state.qdrant = SimpleNamespace(search=search)
     headers = {"X-Internal-Token": "test-token"}

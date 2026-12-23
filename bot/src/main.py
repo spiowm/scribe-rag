@@ -24,6 +24,7 @@ from src.handlers import (
     stickers,
 )
 from src.private_only import PrivateOnly
+from src.sender import Sender
 
 logging.basicConfig(level=logging.INFO)
 
@@ -31,6 +32,7 @@ bot = Bot(token=settings.BOT_TOKEN)
 dp = Dispatcher()
 # У групах і каналах доступний лише інлайн-пошук.
 dp.update.outer_middleware(PrivateOnly())
+dp.update.outer_middleware(Sender())
 
 dp.include_router(commands.router)
 dp.include_router(onboarding.router)

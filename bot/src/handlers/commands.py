@@ -110,8 +110,15 @@ async def cmd_start(message: types.Message, api_client: ApiClient, bot: Bot):
     except httpx.HTTPError:
         user = None  # бекенд недоступний: показуємо кнопку, прив'язка сама скаже, що не так
     if user is not None:
+        hello = f"З поверненням, {html.escape(user.first_name)}!"
+        if user.is_new:
+            # Хибно впізнати можна, якщо нік у довіднику вже належить іншому.
+            hello = (
+                f"Привіт, {html.escape(user.first_name)}! Знаю тебе з інфобуку, "
+                "тож доступ уже відкрито. Якщо це не ти, напиши @spiowm."
+            )
         await message.reply(
-            f"З поверненням, {html.escape(user.first_name)}!\n\n"
+            f"{hello}\n\n"
             f"{help_body}\n\n"
             "Тицьни питання знизу, щоб спробувати, або пиши своє.",
             parse_mode="HTML",
@@ -133,8 +140,10 @@ async def cmd_start(message: types.Message, api_client: ApiClient, bot: Bot):
 @router.message(Command("new"))
 async def cmd_new(message: types.Message, api_client: ApiClient):
     assert message.from_user
-    await api_client.new_session(message.from_user.id)
-    await message.reply("Нова розмова розпочата")
+    if await api_client.new_session(message.from_user.id):
+        await message.reply("Нова розмова розпочата")
+    else:
+        await message.reply("Спершу підтверди, що ти член BEST Lviv: /start")
 
 
 @router.message(Command("stickers"))

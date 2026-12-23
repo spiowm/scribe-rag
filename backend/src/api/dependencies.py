@@ -65,10 +65,16 @@ async def get_user(request: Request, db: AsyncSession = Depends(get_db)) -> User
     if not telegram_id:
         raise HTTPException(422, "telegram_id is required")
     user = await users.get_user_by_telegram_id(db, telegram_id)
+    username = body.get("telegram_username")
+    if username is None:
+        username = request.headers.get("x-telegram-username")
+    if user is None:
+        user = await users.recognise(
+            db, request.app.state.mongo, telegram_id, username or ""
+        )
     if user is None:
         raise HTTPException(403, "not_linked")
     # Нік у Telegram змінюють, тож бот шле актуальний разом із питанням.
-    username = body.get("telegram_username")
     if username is not None:
         await users.refresh_username(db, user, username)
     return user

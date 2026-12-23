@@ -1,4 +1,5 @@
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.connectors.mongo import MongoConnector, same_nick
@@ -14,6 +15,43 @@ async def create_user(db: AsyncSession, user: User) -> User:
     db.add(user)
     await db.commit()
     await db.refresh(user)
+    return user
+
+
+async def recognise(
+    db: AsyncSession, mongo: MongoConnector, telegram_id: int, username: str
+) -> User | None:
+    """Відкриває доступ без номера тому, кого видно з інфобуку. None — бот має
+    попросити номер."""
+    found = await mongo.recognise(telegram_id, username)
+    if found is None:
+        return None
+    member, via = found
+    phones = member.get("phone_number") or []
+    if not phones:
+        return None
+    # Номер — ключ до запису довідника. Якщо за ним уже прив'язано інший акаунт,
+    # нік міг перейти до чужої людини, тож тут вирішує лише номер. Той самий
+    # акаунт тут буває, коли перші повідомлення приходять парою.
+    if owner := await get_user_by_phones(db, phones):
+        return owner if owner.telegram_id == telegram_id else None
+    created = await db.scalar(
+        insert(User)
+        .values(
+            telegram_id=telegram_id,
+            telegram_username=username,
+            first_name=member.get("first_name") or "",
+            last_name=member.get("last_name") or "",
+            phone_number=phones[0],
+            linked_via=via,
+        )
+        .on_conflict_do_nothing(index_elements=[User.telegram_id])
+        .returning(User.id)
+    )
+    await db.commit()
+    user = await get_user_by_telegram_id(db, telegram_id)
+    if user is not None and created is not None:
+        user.is_new = True
     return user
 
 
