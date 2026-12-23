@@ -227,3 +227,19 @@ async def cmd_autosync(
         await message.reply(f"Бекенд відмовив: {data['error']}")
         return
     await message.reply(render_autosync(data), parse_mode="HTML")
+
+
+@router.message(
+    Command("stickers_reload"), F.from_user.id == settings.ADMIN_TELEGRAM_ID
+)
+async def cmd_stickers_reload(message: types.Message, api_client: ApiClient):
+    assert message.from_user
+    data = await api_client.admin_call("stickers/reload", message.from_user.id)
+    if "error" in data:
+        await message.reply(
+            f"Каталог стікерів не перечитано, працює попередній: {data['error']}"
+        )
+        return
+    await message.reply(
+        f"Каталог стікерів перечитано: було {data['before']}, стало {data['after']}."
+    )
