@@ -5,6 +5,7 @@ import logging
 
 import httpx
 from aiogram import Bot, types
+from aiogram.exceptions import TelegramAPIError
 
 from src.api_client import ApiClient
 from src.handlers.chat import ask
@@ -41,6 +42,12 @@ async def ask_about_card(
         asked = await message.answer(
             f"🔎 <b>{html.escape(question)}</b>", parse_mode="HTML"
         )
+        # Кожен тап по картці лишав би в чаті /start; контакт із номером не чіпати.
+        if message.text:
+            try:
+                await message.delete()
+            except TelegramAPIError:
+                logger.debug("/start не видалився", exc_info=True)
         await ask(message, question, api_client, bot, source="infobook", reply_to=asked)
         return True
     await message.reply("Вибач, зараз не можу відповісти. Спробуй трохи пізніше.")

@@ -9,7 +9,14 @@ from functools import partial
 import httpx
 import pytest
 from aiogram import Bot, Dispatcher
-from aiogram.methods import GetMe, SendMessage, SendRichMessage, SetMessageReaction
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.methods import (
+    DeleteMessage,
+    GetMe,
+    SendMessage,
+    SendRichMessage,
+    SetMessageReaction,
+)
 from aiogram.types import Chat, Contact, Message, Update, User
 
 from src.api_client import ApiClient
@@ -71,13 +78,24 @@ def message(**content) -> Message:
 CONTACT = Contact(phone_number="+380000000001", first_name="Fixture", user_id=1)
 
 
-def talk(monkeypatch, backend: Backend, *messages: Message) -> list:
+def talk(
+    monkeypatch,
+    backend: Backend,
+    *messages: Message,
+    deleted: list[int] | None = None,
+    can_delete: bool = True,
+) -> list:
     """Проводить повідомлення через бота й вертає, що він надіслав у Telegram."""
     sent: list = []
 
     async def call(self, method, request_timeout=None):
         if isinstance(method, GetMe):
             return User(id=42, is_bot=True, first_name="Bot", username="fixture_bot")
+        if isinstance(method, DeleteMessage):
+            if not can_delete:
+                raise TelegramBadRequest(method, "message can't be deleted")
+            if deleted is not None:
+                deleted.append(method.message_id)
         if isinstance(method, (SendMessage, SendRichMessage, SetMessageReaction)):
             sent.append(method)
         if isinstance(method, SendMessage):
@@ -163,6 +181,8 @@ def test_second_tap_while_answering_gets_reaction(monkeypatch):
     question, reaction = talk(monkeypatch, backend, message(text=CARD))
     assert isinstance(question, SendMessage)
     assert isinstance(reaction, SetMessageReaction)
+    # /start уже видалено, тож реакція — на показаному питанні
+    assert reaction.message_id == 101
 
 
 @pytest.mark.parametrize("text", ["/start", "/start щось", "/start ib", "/start other_1"])
@@ -201,3 +221,29 @@ def test_failed_start_record_does_not_stop_reply(monkeypatch):
     backend = Backend(linked=True, start=500)
     talk(monkeypatch, backend, message(text=CARD))
     assert [item["message"] for item in backend.asked] == [QUESTION]
+
+
+@pytest.mark.parametrize(
+    ("backend", "messages", "expected"),
+    [
+        (Backend(linked=True), [message(text=CARD)], [10]),
+        (Backend(linked=True, card=404), [message(text=CARD)], []),
+        (Backend(linked=True), [message(text="/start")], []),
+        # /start до номера й сам контакт лишаються
+        (
+            Backend(linked=False),
+            [message(text=CARD), message(contact=CONTACT)],
+            [],
+        ),
+    ],
+)
+def test_only_answered_card_start_is_deleted(monkeypatch, backend, messages, expected):
+    deleted: list[int] = []
+    talk(monkeypatch, backend, *messages, deleted=deleted)
+    assert deleted == expected
+
+
+def test_answer_comes_even_if_start_stays(monkeypatch):
+    backend = Backend(linked=True)
+    _, answer = talk(monkeypatch, backend, message(text=CARD), can_delete=False)
+    assert answer.rich_message.markdown == "Досьє"
