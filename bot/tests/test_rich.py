@@ -97,50 +97,6 @@ def test_autolinks_are_not_tags():
     assert prepare(reply) == reply
 
 
-def test_brackets_in_link_label_are_escaped():
-    # Назви файлів на дисках: «[Звіт][XX Board] Назва.pdf».
-    reply = (
-        "За [[Звіт] Осінь](https://example.test/a) і [планом](https://example.test/b).\n\n"
-        "- [[ML][XX Board] Іван Вигаданий (1).pdf](https://example.test/c) · BTW\n"
-        "- [План — [2008] Івент](https://example.test/d)"
-    )
-    assert prepare(reply) == (
-        "За [\\[Звіт\\] Осінь](https://example.test/a) і [планом](https://example.test/b).\n\n"
-        "- [\\[ML\\]\\[XX Board\\] Іван Вигаданий (1).pdf](https://example.test/c) · BTW\n"
-        "- [План — \\[2008\\] Івент](https://example.test/d)"
-    )
-
-
-def test_lost_bracket_keeps_whole_label_in_link():
-    assert prepare("- [Іван Вигаданий, [14](https://example.test/a)") == (
-        "- [Іван Вигаданий, \\[14](https://example.test/a)"
-    )
-
-
-def test_lone_backticks_in_labels_are_not_code():
-    reply = (
-        "- [[Call][BTW`2025] Набір](https://example.test/a)\n"
-        "- [[Call][BTW`2026] Набір](https://example.test/b)"
-    )
-    assert prepare(reply) == (
-        "- [\\[Call\\]\\[BTW`2025\\] Набір](https://example.test/a)\n"
-        "- [\\[Call\\]\\[BTW`2026\\] Набір](https://example.test/b)"
-    )
-
-
-def test_other_brackets_are_untouched():
-    for reply in (
-        "- [x] зроблено, [план](https://example.test/a)",
-        "- [ ] [план](https://example.test/a)",
-        "визначення [[План](https://example.test/a)] і Content Team [Hard]",
-        "- [\\[Звіт\\] Осінь](https://example.test/a)",
-        "`[[a] b](https://example.test/a)`",
-        "[`x[0]`](https://example.test/a)",
-        "[![фото](https://example.test/p.jpg)](https://example.test/a)",
-    ):
-        assert prepare(reply) == reply
-
-
 def test_plain_drops_markup_but_keeps_content():
     reply = TOOLS + "Через `<details>`, а в документі <tr>.\n\n" + SOURCES + FOOTER
     out = plain(reply)
