@@ -79,6 +79,7 @@ async def on_startup(dispatcher: Dispatcher, bot: Bot) -> None:
                 BotCommand(command="admin", description="Зведення"),
                 BotCommand(command="access", description="Доступи до дисків"),
                 BotCommand(command="autosync", description="Автосинк"),
+                BotCommand(command="stickers_reload", description="Перечитати стікери"),
             ],
             scope=BotCommandScopeChat(chat_id=settings.ADMIN_TELEGRAM_ID),
         )

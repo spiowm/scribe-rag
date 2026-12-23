@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.dependencies import get_admin, get_db, get_gdrive_connector, get_mongo
@@ -11,6 +11,7 @@ from src.generation import models_check
 from src.ingestion import autosync, mail_sync
 from src.models.user import User
 from src.repository import access, stats
+from src.vectorstore.stickers import load_sticker_index
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -53,6 +54,21 @@ async def set_autosync(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     return await autosync.set_hours(db, body.hours)
+
+
+@router.post("/stickers/reload")
+async def reload_stickers(
+    request: Request, admin: User = Depends(get_admin)
+) -> dict[str, int]:
+    """Перечитує каталог стікерів, щоб нові паки з'явились без редеплою."""
+    state = request.app.state
+    index = await load_sticker_index()
+    if index is None:
+        # Робочий каталог лишається: зіпсований файл не має вимкнути стікери.
+        raise HTTPException(502, "stickers_not_loaded")
+    before = state.stickers.size if state.stickers else 0
+    state.stickers = state.memes.stickers = index
+    return {"before": before, "after": index.size}
 
 
 @router.post("/drives/refresh")
