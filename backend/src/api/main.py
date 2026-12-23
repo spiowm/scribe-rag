@@ -11,6 +11,7 @@ from src.api.routers import (
     admin,
     auth,
     chat,
+    digest,
     documents,
     drives,
     inline,
@@ -23,7 +24,7 @@ from src.connectors.gmail import GmailConnector
 from src.connectors.mongo import MongoConnector
 from src.connectors.notion import NotionConnector
 from src.db import engine
-from src.generation import agy_cleanup, models_check
+from src.generation import agent_mcp, agy_cleanup, models_check
 from src.generation.chain import RagChain
 from src.ingestion import autosync, mail_sync
 from src.vectorstore.mail import MailRepository
@@ -149,7 +150,8 @@ async def lifespan(app: FastAPI):
         app.state.gmail = GmailConnector(settings.GMAIL_TOKEN)
         mail_task = asyncio.create_task(mail_sync.loop(app))
 
-    yield
+    async with agent_mcp.running():
+        yield
 
     autosync_task.cancel()
     if mail_task:
@@ -178,9 +180,13 @@ app.include_router(chat.router, dependencies=internal)
 app.include_router(auth.router, dependencies=internal)
 app.include_router(admin.router, dependencies=internal)
 app.include_router(drives.router, dependencies=internal)
+app.include_router(digest.router, dependencies=internal)
 app.include_router(stickers.router, dependencies=internal)
 app.include_router(documents.router, dependencies=internal)
 app.include_router(inline.router, dependencies=internal)
+if settings.AGY_MCP_URL:
+    # Без секрету бота: сюди ходить agy, і захищає випадковий токен запуску.
+    app.mount("/agent", agent_mcp.app)
 
 
 @app.get("/")

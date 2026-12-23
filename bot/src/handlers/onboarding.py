@@ -3,9 +3,11 @@ import html
 import httpx
 from aiogram import Bot, F, Router, types
 from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
 from aiogram.types import KeyboardButton, ReplyKeyboardMarkup, ReplyKeyboardRemove
 
 from src.api_client import ApiClient
+from src.handlers.card import PENDING, ask_about_card
 
 router = Router()
 
@@ -16,7 +18,7 @@ router = Router()
 STARTER_QUESTIONS = [
     "Знайди про мене все, що зможеш 🔎",
     "Просмаж мене по-бестівськи 🔥",
-    "Привітай мого ангела з ДН 🎂",
+    "Привітай ментора з ДН від сім'ї 🎂",
     "Опиши мій BEST-досвід для CV",
 ]
 
@@ -56,6 +58,7 @@ def help_text(username: str) -> str:
         "⌨️ <b>Команди</b>\n"
         "/new — нова розмова з чистого аркуша\n"
         "/drives — де я шукаю, вмикай і вимикай диски\n"
+        "/digest — твій тиждень у BEST: листи, згадки, нове на дисках\n"
         "/stickers — вимкнути чи ввімкнути стікери й меми у відповідях\n"
         "/mcp_login — база BEST Lviv у твоєму Claude, Gemini чи ChatGPT\n"
         "/help — ця підказка"
@@ -68,7 +71,9 @@ async def cmd_help(message: types.Message, bot: Bot):
 
 
 @router.message(F.contact)
-async def on_contact(message: types.Message, api_client: ApiClient, bot: Bot):
+async def on_contact(
+    message: types.Message, api_client: ApiClient, bot: Bot, state: FSMContext
+):
     if message.from_user is None or message.contact is None:
         return
     c = message.contact
@@ -96,6 +101,18 @@ async def on_contact(message: types.Message, api_client: ApiClient, bot: Bot):
             "і тоді натисни /start ще раз.",
             reply_markup=ReplyKeyboardRemove(),
         )
+        return
+
+    if key := (await state.get_data()).get(PENDING):
+        # Людина прийшла з картки інфобук-бота: спершу відповідь, по яку прийшла.
+        await state.clear()
+        await message.answer(
+            f"Вітаю, {html.escape(user.first_name)}! Доступ відкрито. "
+            "Що я ще вмію — /help",
+            parse_mode="HTML",
+            reply_markup=starter_kb,
+        )
+        await ask_about_card(message, key, api_client, bot)
         return
 
     await message.answer(

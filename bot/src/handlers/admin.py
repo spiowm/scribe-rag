@@ -17,9 +17,14 @@ KYIV = ZoneInfo("Europe/Kyiv")
 AUTOSYNC_USAGE = "/autosync 24 — синк кожні 24 год, /autosync off — вимкнути."
 SOURCES = {"notion": "Notion", "gdrive": "Drive"}
 
+# Вікна квоти agy, як їх називає `/usage`.
+WINDOWS = {"5h": "5 год", "weekly": "тиждень"}
+
 MARKS = {1: "👍", -1: "👎"}
 # Скільки символів питання й відповіді лізе в рядок зведення.
 QUESTION_HEAD, ANSWER_HEAD = 70, 90
+# Скільки людей із застарілим ніком показати: решта не влізла б у повідомлення.
+STALE_NICKS = 15
 # Скільки символів журналу викликів і одного аргумента в ньому.
 CALLS_HEAD, ARG_HEAD = 160, 40
 # Значок і головний аргумент інструмента. Аргумент — за назвою, а не першим:
@@ -34,7 +39,7 @@ TOOLS = {
 }
 
 
-async def alert(bot: Bot, message: types.Message, reason: str) -> None:
+async def alert(bot: Bot, message: types.Message, reason: str, question: str) -> None:
     """Каже власнику, що комусь не відповіли.
 
     AGY_FALLBACK_TO_API вимкнений, тож збій це не дорожча відповідь, а
@@ -52,7 +57,7 @@ async def alert(bot: Bot, message: types.Message, reason: str) -> None:
     text = (
         "⚠️ <b>Бот не відповів</b>\n\n"
         f"Кому: {html.escape(who)}\n"
-        f"Питання: {html.escape((message.text or '')[:200])}\n"
+        f"Питання: {html.escape(question[:200])}\n"
         f"Причина: {html.escape(reason[:300])}"
     )
     try:
@@ -87,6 +92,29 @@ def render_run(run: dict | None) -> str:
     return f"\n<code>{html.escape(line)}</code> — {tail}"
 
 
+def _nick(nick: str) -> str:
+    return f"@{html.escape(nick)}" if nick else "без ніка"
+
+
+def render_quota(quota: dict) -> list[str]:
+    """Залишок підписки agy. Квота спільна з іншими запусками того ж акаунта."""
+    if "error" in quota:
+        return [f"🔋 Ліміт agy: ✗ {html.escape(quota['error'])}"]
+    lines = ["🔋 <b>Ліміт agy, залишок</b>"]
+    for group in quota["groups"]:
+        parts = []
+        for window in group["windows"]:
+            left, reset = window["left"], window.get("reset")
+            part = WINDOWS.get(window["window"], str(window["window"]))
+            part += f" {left:.0%}" if left is not None else " ?"
+            # Час оновлення потрібен, лише коли щось уже витрачено.
+            if reset and left is not None and left < 1:
+                part += f" (оновиться {_when(reset)})"
+            parts.append(part)
+        lines.append(f"{html.escape(group['name'])}: {html.escape(' · '.join(parts))}")
+    return lines
+
+
 def render(data: dict) -> str:
     """Малює зведення. Бекенд віддає лише цифри, вигляд — тут."""
     median = data.get("median_secs")
@@ -105,9 +133,16 @@ def render(data: dict) -> str:
             f" · надіслали стікерів {data.get('sticker_choices', 0)},"
             f" документів {data.get('document_choices', 0)}"
         ),
+        (
+            f"Start: людей {data.get('starters', 0)}"
+            f" (без номера {data.get('unlinked', 0)})"
+            f" · переходів з карток {data.get('card_taps', 0)}"
+        ),
     ]
     for key, text in (data.get("problems") or {}).items():
         lines.insert(1, f"⚠️ <b>{html.escape(key)}</b>: {html.escape(text)}")
+    if quota := data.get("agy_quota"):
+        lines += ["", *render_quota(quota)]
     if data.get("top_chosen"):
         lines += ["", "<b>Інлайн: що шукали й надіслали</b>"]
     for row in data.get("top_chosen") or []:
@@ -116,6 +151,15 @@ def render(data: dict) -> str:
         rank = row.get("median_rank")
         place = f", місце ~{rank:.0f}" if rank is not None else ""
         lines.append(f"{mark} {query} — {row['times']}{place}")
+    stale = data.get("stale_nicks") or []
+    if stale:
+        lines += ["", "<b>Нік в інфобуці застарів</b>"]
+        lines += [
+            f"{html.escape(row['name'])}: {_nick(row['infobook'])} → {_nick(row['telegram'])}"
+            for row in stale[:STALE_NICKS]
+        ]
+        if len(stale) > STALE_NICKS:
+            lines.append(f"…і ще {len(stale) - STALE_NICKS}")
     if data["rated"]:
         lines += ["", "<b>Останні оцінки</b>"]
     for row in data["rated"]:
@@ -227,3 +271,19 @@ async def cmd_autosync(
         await message.reply(f"Бекенд відмовив: {data['error']}")
         return
     await message.reply(render_autosync(data), parse_mode="HTML")
+
+
+@router.message(
+    Command("stickers_reload"), F.from_user.id == settings.ADMIN_TELEGRAM_ID
+)
+async def cmd_stickers_reload(message: types.Message, api_client: ApiClient):
+    assert message.from_user
+    data = await api_client.admin_call("stickers/reload", message.from_user.id)
+    if "error" in data:
+        await message.reply(
+            f"Каталог стікерів не перечитано, працює попередній: {data['error']}"
+        )
+        return
+    await message.reply(
+        f"Каталог стікерів перечитано: було {data['before']}, стало {data['after']}."
+    )

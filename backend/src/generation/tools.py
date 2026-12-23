@@ -8,7 +8,7 @@ from typing import Any
 from google.genai import types
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.connectors.mongo import MongoConnector
+from src.connectors.mongo import MongoConnector, same_nick, telegram_nick
 from src.db import async_session_maker
 from src.ingestion.mail import (
     KYIV,
@@ -21,6 +21,7 @@ from src.ingestion.mail import (
 from src.models.mail import MailMessage
 from src.repository import documents
 from src.repository import mail as mail_rows
+from src.repository import users
 from src.text import drop_apostrophes
 from src.vectorstore.mail import Letter, MailRepository
 from src.vectorstore.qdrant import QdrantRepository
@@ -51,6 +52,8 @@ SEARCH_TOOL = types.Tool(
                 "план, аналіз чи пораду: щоб спиратись на те, як усе влаштовано саме "
                 "в BEST, а не на загальні уявлення. Для ідей шукай схожі івенти й "
                 "наявні напрацювання, для аналізу — як цей процес описаний у нас.\n"
+                "Питають, що змінилось чи зʼявилось у документах за період, — "
+                "задай `changed_after`.\n"
                 "У кожного фрагмента є `url`: на ці сторінки й посилайся у відповіді."
             ),
             parameters=types.Schema(
@@ -58,7 +61,10 @@ SEARCH_TOOL = types.Tool(
                 properties={
                     "query": types.Schema(
                         type=types.Type.STRING,
-                        description="Самодостатній пошуковий запит українською",
+                        description=(
+                            "Самодостатній пошуковий запит українською. Потрібен "
+                            "завжди, крім переліку змін за `changed_after`."
+                        ),
                     ),
                     "terms": types.Schema(
                         type=types.Type.ARRAY,
@@ -80,8 +86,27 @@ SEARCH_TOOL = types.Tool(
                             "для них достатньо query."
                         ),
                     ),
+                    "changed_after": types.Schema(
+                        type=types.Type.STRING,
+                        description=(
+                            "Лише документи, які додали чи правили не раніше цієї "
+                            "дати: `2026-12-16` або `2026-12`. Задавай, тільки коли "
+                            "питають про самі свіжі зміни в документах за період: "
+                            "«що змінилось у базі за тиждень», «які файли оновили "
+                            "цього місяця», «нові мінетси за останні дні».\n"
+                            "Без query — перелік усіх таких документів від "
+                            "найновіших (назва, шлях, дата, без тексту) і `total`; "
+                            "з query — пошук лише серед них.\n"
+                            "Це дата останньої правки файла, а НЕ події і не "
+                            "чинності: старий протокол могли підправити вчора, а "
+                            "чинні правила — не міняти роками. Тому для «коли "
+                            "наступні збори», «які зараз правила», «хто в останньому "
+                            "борді», «що було на осінньому івенті» не передавай: "
+                            "фільтр сховає потрібний документ. Що саме змінилось у "
+                            "тексті, з цього не видно."
+                        ),
+                    ),
                 },
-                required=["query"],
             ),
         )
     ]
@@ -402,16 +427,58 @@ def absolute_notion_links(text: str) -> str:
     )
 
 
+async def run_changed_documents(since: datetime, limit: int, scopes: list[str]) -> dict:
+    """Перелік документів, змінених не раніше `since`, — без тексту: початок
+    документа не показує, що в ньому змінилось."""
+    try:
+        async with async_session_maker() as db:
+            rows, total = await documents.changed(db, since, scopes, limit)
+    except Exception:
+        logger.exception("tool search: перелік змін з %s не вдався", since)
+        return {"error": "сховище документів тимчасово недоступне"}
+    logger.info("tool search: зміни з %s -> %d з %d", since, len(rows), total)
+    results = []
+    for row in rows:
+        item = {
+            "source_id": row.source_id,
+            "title": row.title,
+            "url": row.url,
+            "last_edited": _edited(row.last_edited),
+        }
+        if row.path:
+            item["path"] = row.path
+        results.append(item)
+    return {"total": total, "results": results}
+
+
+def _edited(value: str) -> str:
+    """Час правки за Києвом: у джерел він в UTC, і пізній вечір став би
+    попереднім днем."""
+    return local_time(datetime.fromisoformat(value))
+
+
 async def run_search(
     qdrant: QdrantRepository,
-    query: str,
-    terms: list[str] | None,
-    limit: int,
+    args: dict,
+    limits: "Limits",
     scopes: list[str],
 ) -> dict:
-    """Виконує пошук і готує результат для моделі."""
+    """Виконує пошук і готує результат для моделі; з `changed_after` і без
+    запиту — перелік змінених документів."""
+    terms = [str(t) for t in args.get("terms") or [] if str(t).strip()]
+    query = str(args.get("query") or "").strip() or " ".join(terms)
     try:
-        hits = await qdrant.search(query, scopes, terms=terms, limit=limit)
+        since = period_edge(args.get("changed_after"), end=False)
+    except ValueError as exc:
+        return {"error": str(exc)}
+    if not query:
+        if since is None:
+            return {"error": "потрібен query або changed_after"}
+        return await run_changed_documents(since, limits.changed, scopes)
+    try:
+        hits = await qdrant.search(
+            query, scopes, terms=terms, limit=limits.search, changed_after=since
+        )
     except Exception:
         logger.exception("tool search failed: %r terms=%r", query, terms)
         return {"error": "пошук тимчасово недоступний"}
@@ -433,6 +500,9 @@ async def run_search(
             item["path"] = h.chunk.path
         if h.chunk.section:
             item["section"] = h.chunk.section
+        # Без фільтра дати немає: модель приймала б її за дату події.
+        if since is not None:
+            item["last_edited"] = _edited(h.chunk.last_edited)
         results.append(item)
     return {"results": results}
 
@@ -460,10 +530,46 @@ def _partial_match_note(name: str, people: list[dict]) -> str | None:
     )
 
 
+async def _member_by_fresh_nick(mongo: MongoConnector, name: str) -> list[dict]:
+    """Людина за ніком, якого в інфобуці ще немає, але з яким вона писала боту."""
+    nick = telegram_nick(name)
+    if nick is None:
+        return []
+    async with async_session_maker() as db:
+        user = await users.get_user_by_username(db, nick)
+    member = await mongo.find_member_by_phone(user.phone_number) if user else None
+    return [{k: v for k, v in member.items() if k != "_id"}] if member else []
+
+
+async def _fresh_nick(member: dict) -> dict:
+    """Поля картки з ніком, з яким людина востаннє писала боту.
+
+    Інфобук ведуть руками, і після зміни ніка посилання в ньому мертве. Нік
+    інфобука лишається поруч: людина могла давно не писати боту, а таблицю
+    тим часом виправили.
+    """
+    async with async_session_maker() as db:
+        user = await users.get_user_by_phones(db, member.get("phone_number") or [])
+    if user is None or same_nick(
+        user.telegram_username, member.get("telegram_username")
+    ):
+        return {}
+    nick = user.telegram_username
+    return {
+        "telegram_username": nick,
+        "telegram_link": f"https://t.me/{nick}" if nick else "",
+        "telegram_username_in_infobook": member.get("telegram_username") or "",
+    }
+
+
 async def run_find_person(mongo: MongoConnector, name: str) -> dict:
     """Шукає людину в інфобуці"""
     try:
         docs = await mongo.search_members(name)
+        if not docs:
+            docs = await _member_by_fresh_nick(mongo, name)
+        if docs:
+            docs[0] = {**docs[0], **await _fresh_nick(docs[0])}
     except Exception:
         logger.exception("tool find_person failed: %r", name)
         return {"error": "довідник членів тимчасово недоступний"}
@@ -771,6 +877,7 @@ class Limits:
 
     search: int = 25  # фрагментів на основний запит і на кожен термін окремо
     document_part: int = 60_000  # символів у частині документа, ~20 тис. токенів
+    changed: int = 100  # документів у переліку змін: за тиждень їх 25–150
     mail: int = 10  # листів розсилки
     mail_chunks: int = 20  # фрагментів у цих листах разом
 
@@ -819,6 +926,14 @@ def _members_label(args: dict) -> str:
     return ", ".join(parts)
 
 
+def _search_label(args: dict) -> str:
+    """«Запит», «запит (зміни з 2026-12-16)» чи «зміни з 2026-12-16»."""
+    what = args.get("query") or ", ".join(args.get("terms") or [])
+    if not (since := args.get("changed_after")):
+        return what
+    return f"{what} (зміни з {since})" if what else f"зміни з {since}"
+
+
 def _mail_label(args: dict) -> str:
     """«Запит (2019 — …)», «листи 2025-03 — 2025-03» чи «найновіші листи»,
     з «, с. 2» для наступних сторінок."""
@@ -847,15 +962,11 @@ TOOLS = _by_name(
     ToolSpec(
         declaration=SEARCH_TOOL,
         run=lambda deps, args, limits, scopes: run_search(
-            deps.qdrant,
-            args.get("query", ""),
-            args.get("terms"),
-            limits.search,
-            scopes,
+            deps.qdrant, args, limits, scopes
         ),
         label="Пошук в базі",
         icon="🔎",
-        arg="query",
+        describe=_search_label,
     ),
     ToolSpec(
         declaration=SEARCH_MAIL_TOOL,

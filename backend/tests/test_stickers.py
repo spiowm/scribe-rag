@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from src.api.dependencies import get_db, internal_only
-from src.api.routers import stickers
+from src.api.routers import admin, stickers
 from src.config import settings
 from src.vectorstore import media_picker
 from src.vectorstore.memes import MemeRepository
@@ -257,6 +257,41 @@ def test_optional_sticker_catalog_failure_does_not_stop_startup(monkeypatch):
     monkeypatch.setattr(settings, "STICKERS_INDEX_R2_KEY", "test-key")
     monkeypatch.setattr("src.vectorstore.stickers.presigned_get", broken_signer)
     assert asyncio.run(load_sticker_index()) is None
+
+
+def test_reload_swaps_catalog_and_keeps_old_one_on_failure(catalog, monkeypatch):
+    path, _ = catalog
+    monkeypatch.setattr(settings, "INTERNAL_API_TOKEN", "test-token")
+    monkeypatch.setattr(settings, "ADMIN_TELEGRAM_ID", 123)
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_USERNAME", "demo_bot")
+    monkeypatch.setattr(settings, "GEMINI_EMBEDDING_MODEL", MODEL)
+    monkeypatch.setattr(settings, "STICKERS_INDEX_PATH", str(path))
+    monkeypatch.setattr(
+        "src.api.dependencies.users.get_user_by_telegram_id",
+        AsyncMock(
+            side_effect=lambda db, telegram_id: SimpleNamespace(telegram_id=telegram_id)
+        ),
+    )
+    app = FastAPI()
+    app.dependency_overrides[get_db] = lambda: None
+    app.include_router(admin.router)
+    app.state.stickers = None
+    app.state.memes = SimpleNamespace(stickers=None)
+
+    def reload(telegram_id=123):
+        return client.post("/admin/stickers/reload", json={"telegram_id": telegram_id})
+
+    with TestClient(app) as client:
+        assert reload(321).status_code == 403
+        assert app.state.stickers is None
+
+        assert reload().json() == {"before": 0, "after": 42}
+        loaded = app.state.stickers
+        assert app.state.memes.stickers is loaded
+
+        path.write_bytes(b"broken")
+        assert reload().status_code == 502
+        assert app.state.stickers is app.state.memes.stickers is loaded
 
 
 def test_photo_meme_beside_stickers_needs_a_stronger_match(catalog, monkeypatch):

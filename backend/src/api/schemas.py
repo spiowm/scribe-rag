@@ -19,6 +19,13 @@ class ChatRequest(BaseModel):
     telegram_id: int
     message: str
     bot_id: int | None = None
+    # Звідки прийшло питання, якщо людина набрала його не сама.
+    source: Literal["infobook"] | None = None
+
+
+class CardRequest(BaseModel):
+    telegram_id: int
+    key: str
 
 
 class ChatResponse(BaseModel):
@@ -30,6 +37,11 @@ class RateRequest(BaseModel):
     message_id: int
     # Literal, а не int: оцінка приходить із callback_data, тобто від клієнта.
     value: Literal[1, -1]
+
+
+class StartRequest(BaseModel):
+    telegram_id: int
+    source: Literal["infobook", "mcp_login"] | None = None
 
 
 class LinkRequest(BaseModel):
@@ -54,6 +66,11 @@ class LoginCodeResponse(BaseModel):
 class AutosyncRequest(BaseModel):
     telegram_id: int
     hours: int = Field(ge=0, le=24 * 30)  # 0 — вимкнути
+
+
+class DigestRequest(BaseModel):
+    telegram_id: int
+    enabled: bool
 
 
 class GroupImportRequest(BaseModel):

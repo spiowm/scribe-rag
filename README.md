@@ -65,7 +65,7 @@ The answer model in Telegram and MCP clients call the same read-only tools. [Too
 
 | Tool | What it does |
 | --- | --- |
-| `search_knowledge_base` | Semantic search over Notion and Drive, plus exact matching of rare names |
+| `search_knowledge_base` | Semantic search over Notion and Drive, plus exact matching of rare names; `changed_after` limits it to recently edited documents or, without a query, lists them |
 | `search_mail` | Searches the mailing-list archive with an optional period, or lists a period's newest threads, ten letters per page |
 | `get_document` | Reads a whole document or mailing-list thread in parts when search fragments are not enough |
 | `find_person` | Member profile by name, surname or Telegram username |

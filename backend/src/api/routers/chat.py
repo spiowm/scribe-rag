@@ -1,19 +1,28 @@
 import asyncio
 import json
 import logging
+import re
 import time
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.dependencies import get_db, get_memes, get_rag_chain, get_user
-from src.api.schemas import ChatRequest, ChatResponse, RateRequest
+from src.api.dependencies import (
+    get_db,
+    get_memes,
+    get_mongo,
+    get_rag_chain,
+    get_user,
+)
+from src.api.schemas import CardRequest, ChatRequest, ChatResponse, RateRequest
 from src.config import settings
+from src.connectors.mongo import MongoConnector
 from src.generation.chain import LAST_RUN, RagChain, run_record
 from src.generation.prompts import drive_context
 from src.generation.sources import tag_sources
 from src.generation.tools import TOOLS
+from src.models.message import Message
 from src.models.user import User
 from src.repository import access, chats, users
 from src.vectorstore.memes import MemeRepository
@@ -35,6 +44,31 @@ BUSY_TTL = 300.0
 # Медіа надсилається, лише поки відповідь ще готується (на проді від ~10 с),
 # тож ліміт покриває вектор запиту й вибір моделлю з запасом на формулу.
 MEDIA_TIMEOUT = 10.0
+# Слова, з яких складаються продовження без власної теми: «ще», «може ще щось?».
+FILLER = re.compile(
+    r"щ+е+|ше+|ну|а|і|та|так|може|щось|якісь|різне|дай|давай|більше|далі|"
+    r"раз|спробуй|продовжуй"
+)
+MEDIA_CONTEXT_LIMIT = 300
+
+
+def _has_topic(text: str) -> bool:
+    words = re.findall(r"\w+", text.lower())
+    return not words or any(not FILLER.fullmatch(w) for w in words)
+
+
+def media_query(message: str, history: list[Message]) -> str:
+    """Текст для добору реакції: до «ще» додається те, про що мова.
+
+    Сама довжина не ознака: «що таке бек» коротке, але зрозуміле, і чужа тема
+    перед ним погіршує вибір.
+    """
+    if _has_topic(message):
+        return message
+    for past in reversed(history):
+        if past.role == "user" and _has_topic(past.content):
+            return f"{past.content[:MEDIA_CONTEXT_LIMIT]}\n{message}"
+    return message
 
 
 async def pick_media(
@@ -144,6 +178,25 @@ async def toggle_stickers(
     return {"enabled": await users.toggle_stickers(db, user)}
 
 
+@router.post("/card", dependencies=[Depends(get_user)])
+async def card_question(
+    request: CardRequest,
+    mongo: MongoConnector = Depends(get_mongo),
+) -> dict:
+    """Питання про людину, з чиєї картки в інфобук-боті прийшли.
+
+    Картку бачать усі в чаті, зокрема не члени, тому ім'я за ключем віддається
+    лише тому, хто підтвердив номер.
+    """
+    member = await mongo.find_member_by_card(request.key)
+    if member is None:
+        raise HTTPException(404, "card_not_found")
+    name = " ".join(f"{member['first_name']} {member['last_name']}".split())
+    # «Розкажи все про» вмикає в промпті правило досьє з кількома пошуками, а
+    # «людину:» дозволяє лишити ім'я в називному: відмінювати його нема чим.
+    return {"question": f"Розкажи все про людину: {name}"}
+
+
 @router.post("/stream")
 async def process_message_stream(
     request: ChatRequest,
@@ -182,7 +235,12 @@ async def process_message_stream(
     async def stream():
         task = asyncio.create_task(run())
         media = asyncio.create_task(
-            pick_media(memes, request.message, user, request.bot_id)
+            pick_media(
+                memes,
+                media_query(request.message, window.messages),
+                user,
+                request.bot_id,
+            )
         )
         getter = asyncio.create_task(events.get())
         pending = {task, getter, media}
@@ -220,6 +278,8 @@ async def process_message_stream(
                 # Яку реакцію людина побачила до відповіді: стікер (file_unique_id)
                 # чи мем (id точки в колекції мемів).
                 record["media"] = sent_media
+            if request.source is not None:
+                record["source"] = request.source
             answer = await chats.add_message(db, session.id, "assistant", reply, record)
             shown = await tag_sources(db, reply, drives)
             yield (

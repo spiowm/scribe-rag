@@ -1,8 +1,10 @@
+from datetime import UTC, datetime
 from typing import NamedTuple
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from src.models.document import Document
 
@@ -73,6 +75,28 @@ async def load(db: AsyncSession, source_ids: set[str]) -> list[Document]:
         return []
     rows = await db.scalars(select(Document).where(Document.source_id.in_(source_ids)))
     return list(rows)
+
+
+async def changed(
+    db: AsyncSession, since: datetime, scopes: list[str], limit: int
+) -> tuple[list[Document], int]:
+    """Дозволені документи, змінені не раніше `since`, від найновіших, і скільки
+    їх усього.
+
+    `last_edited` — рядок, але в обох джерел завжди `2026-12-16T09:30:00.000Z`,
+    тож порядок рядків збігається з порядком часу.
+    """
+    edge = since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    where = (Document.last_edited >= edge, Document.scope.in_(scopes))
+    rows = await db.scalars(
+        select(Document)
+        .options(defer(Document.text), defer(Document.summary))
+        .where(*where)
+        .order_by(Document.last_edited.desc(), Document.source_id)
+        .limit(limit)
+    )
+    total = await db.scalar(select(func.count()).select_from(Document).where(*where))
+    return list(rows), total or 0
 
 
 async def set_places(db: AsyncSession, places: dict[str, tuple[str, str]]) -> None:

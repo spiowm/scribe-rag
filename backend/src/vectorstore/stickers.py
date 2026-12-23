@@ -107,6 +107,10 @@ class StickerIndex:
             if len(self._generic) == POOL_GENERIC:
                 break
 
+    @property
+    def size(self) -> int:
+        return len(self._ranking.records)
+
     @classmethod
     def load(
         cls, source: Path | BinaryIO, expected_model: str, expected_bot: str

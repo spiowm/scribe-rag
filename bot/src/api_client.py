@@ -26,6 +26,13 @@ class ApiClient:
             headers={"X-Internal-Token": settings.INTERNAL_API_TOKEN},
         )
 
+    async def started(self, telegram_id: int, source: str | None) -> None:
+        """Записує натискання Start, навіть якщо номера людина не дасть."""
+        response = await self._client.post(
+            "/auth/start", json={"telegram_id": telegram_id, "source": source}
+        )
+        response.raise_for_status()
+
     async def link(
         self, telegram_id: int, telegram_username: str, phone: str
     ) -> UserResponse | None:
@@ -41,10 +48,13 @@ class ApiClient:
 
         return UserResponse.model_validate(response.json())
 
-    async def me(self, telegram_id: int) -> UserResponse | None:
-        """None — людина ще не підтвердила номер."""
+    async def me(
+        self, telegram_id: int, telegram_username: str
+    ) -> UserResponse | None:
+        """None — людина ще не підтвердила номер. Нік бекенд запам'ятовує."""
         response = await self._client.post(
-            "/auth/me", json={"telegram_id": telegram_id}
+            "/auth/me",
+            json={"telegram_id": telegram_id, "telegram_username": telegram_username},
         )
         if response.status_code == 403:
             return None
@@ -129,11 +139,58 @@ class ApiClient:
         response.raise_for_status()
         return response.json()["enabled"]
 
+    async def card_question(self, telegram_id: int, key: str) -> str:
+        """Питання про людину з картки інфобук-бота. HTTPStatusError 403 —
+        номер ще не підтверджено, 404 — такої людини в довіднику немає."""
+        response = await self._client.post(
+            "/chat/card", json={"telegram_id": telegram_id, "key": key}
+        )
+        response.raise_for_status()
+        return response.json()["question"]
+
+    async def digest(self, telegram_id: int) -> dict | None:
+        """Тижневий звіт (`report`) і чи ввімкнена розсилка (`enabled`). None —
+        номер не підтверджено."""
+        response = await self._client.post(
+            "/digest/", json={"telegram_id": telegram_id}
+        )
+        if response.status_code == 403:
+            return None
+        response.raise_for_status()
+        return response.json()
+
+    async def set_digest(self, telegram_id: int, enabled: bool) -> bool | None:
+        response = await self._client.post(
+            "/digest/set", json={"telegram_id": telegram_id, "enabled": enabled}
+        )
+        if response.status_code == 403:
+            return None
+        response.raise_for_status()
+        return response.json()["enabled"]
+
+    async def next_digest(self) -> dict:
+        """Кому зараз надіслати звіт за розкладом; `telegram_id` None — нікому."""
+        response = await self._client.post("/digest/next")
+        response.raise_for_status()
+        return response.json()
+
     async def chat_stream(
-        self, message: str, telegram_id: int, bot_id: int | None = None
+        self,
+        message: str,
+        telegram_id: int,
+        telegram_username: str,
+        bot_id: int | None = None,
+        source: str | None = None,
     ):
-        """Віддає події одна за одною: статуси, потім відповідь."""
-        payload = {"telegram_id": telegram_id, "message": message, "bot_id": bot_id}
+        """Віддає події одна за одною: статуси, потім відповідь. Нік бекенд
+        запам'ятовує: в інфобуці він застаріває."""
+        payload = {
+            "telegram_id": telegram_id,
+            "telegram_username": telegram_username,
+            "message": message,
+            "bot_id": bot_id,
+            "source": source,
+        }
         async with self._client.stream("POST", "/chat/stream", json=payload) as resp:
             resp.raise_for_status()
             async for line in resp.aiter_lines():

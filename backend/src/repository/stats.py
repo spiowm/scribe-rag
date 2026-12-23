@@ -91,6 +91,17 @@ select
         as document_choices
 """)
 
+# Хто натискав Start за вікно, скільки з них так і не дали номера і скільки
+# разів сюди переходили з картки інфобук-бота.
+STARTS = text("""
+select count(distinct s.telegram_id) as starters,
+       count(distinct s.telegram_id) filter (where u.id is null) as unlinked,
+       count(*) filter (where s.source = 'infobook') as card_taps
+from bot_starts s
+left join users u on u.telegram_id = s.telegram_id
+where s.created_at >= now() - make_interval(days => :days)
+""")
+
 # Запити, після яких людина щось надіслала, — найчастіші.
 TOP_CHOSEN = text("""
 select kind, query, count(*) as times,
@@ -107,6 +118,7 @@ async def overview(db: AsyncSession, days: int = 7) -> dict:
     summary = (await db.execute(SUMMARY, {"days": days})).mappings().one()
     rated = (await db.execute(RATED, {"limit": RATED_LIMIT})).mappings().all()
     inline = (await db.execute(INLINE, {"days": days})).mappings().one()
+    starts = (await db.execute(STARTS, {"days": days})).mappings().one()
     chosen = (
         (await db.execute(TOP_CHOSEN, {"days": days, "limit": TOP_CHOSEN_LIMIT}))
         .mappings()
@@ -116,6 +128,7 @@ async def overview(db: AsyncSession, days: int = 7) -> dict:
         "days": days,
         **dict(summary),
         **dict(inline),
+        **dict(starts),
         "rated": [dict(row) for row in rated],
         "top_chosen": [dict(row) for row in chosen],
     }

@@ -116,3 +116,17 @@ def test_disabled_stickers_skip_media(monkeypatch):
     pick.assert_not_called()
     record = add_message.await_args_list[-1].args[4]
     assert "media" not in record
+
+
+def test_media_query_adds_topic_only_to_empty_follow_ups():
+    history = [
+        SimpleNamespace(role="user", content="Хто такий Тестчук?"),
+        SimpleNamespace(role="assistant", content="Вигаданий член осередку."),
+        SimpleNamespace(role="user", content="може ще щось?"),
+        SimpleNamespace(role="assistant", content="Грає у фланки."),
+    ]
+    for text in ("ще", "Щееее!", "давай далі", "спробуй ще раз"):
+        assert chat.media_query(text, history) == f"Хто такий Тестчук?\n{text}"
+    for text in ("що таке бек", "хто я", "Тестчук", "🔥"):
+        assert chat.media_query(text, history) == text
+    assert chat.media_query("ще", []) == "ще"

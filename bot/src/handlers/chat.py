@@ -72,10 +72,28 @@ async def send_waiting_media(message: types.Message, event: dict) -> None:
 
 @router.message()
 async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
-    async with ChatActionSender.typing(chat_id=message.chat.id, bot=bot):
-        if message.from_user is None or message.text is None:
-            return
+    if message.from_user is None or message.text is None:
+        return
+    await ask(message, message.text, api_client, bot)
 
+
+async def ask(
+    message: types.Message,
+    text: str,
+    api_client: ApiClient,
+    bot: Bot,
+    source: str | None = None,
+    reply_to: types.Message | None = None,
+) -> None:
+    """Ставить питання бекенду й відповідає на `reply_to` (типово на `message`).
+
+    Текст окремо, бо питання з картки інфобук-бота людина не набирала: її
+    повідомлення там — /start або контакт, а питання написав бот. До того ж
+    /start на той час уже видалено, тож відповідати й реагувати на нього не можна.
+    """
+    assert message.from_user
+    target = reply_to or message
+    async with ChatActionSender.typing(chat_id=message.chat.id, bot=bot):
         async def draft(text: str) -> None:
             """Чернетка «Думаю…» — окраса, і її збій не має валити відповідь.
 
@@ -113,45 +131,53 @@ async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
             # спить дві секунди перед першим малюнком — так картинка
             # виявляється в чаті першою. Проміжок прикриває індикатор набору.
             async for event in api_client.chat_stream(
-                message=message.text, telegram_id=message.from_user.id, bot_id=bot.id
+                message=text,
+                telegram_id=message.from_user.id,
+                telegram_username=message.from_user.username or "",
+                bot_id=bot.id,
+                source=source,
             ):
                 if event["type"] == "status":
                     state = event["text"]
                     await draft(f"{state} · {int(time.monotonic() - started)} с")
                 elif event["type"] in {"meme", "sticker"} and media_task is None:
                     # Надсилання медіа не затримує читання подій відповіді.
-                    media_task = asyncio.create_task(send_waiting_media(message, event))
+                    media_task = asyncio.create_task(send_waiting_media(target, event))
                 elif event["type"] == "reply":
                     reply = event["text"]
                     answer_id = event.get("message_id")
                 elif event["type"] == "error":
-                    await message.reply(
+                    await target.reply(
                         "Вибач, зараз не можу відповісти. Спробуй трохи пізніше."
                     )
-                    await alert(bot, message, event.get("text") or "ланцюг упав")
+                    await alert(
+                        bot, message, event.get("text") or "ланцюг упав", text
+                    )
                     return
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 429:
                 # Ще пишемо попередню відповідь. Реакція замість тексту, щоб
                 # десяток надісланих поспіль повідомлень не дав десяток реплаїв.
-                await message.react([types.ReactionTypeEmoji(emoji="💅")])
+                await target.react([types.ReactionTypeEmoji(emoji="💅")])
                 return
             elif exc.response.status_code == 403:
-                await message.reply("Спершу підтверди членство — натисни /start")
+                await target.reply("Спершу підтверди членство — натисни /start")
                 return
-            await message.reply(
+            await target.reply(
                 "Вибач, зараз не можу відповісти. Спробуй трохи пізніше."
             )
-            await alert(bot, message, f"бекенд віддав {exc.response.status_code}")
+            await alert(
+                bot, message, f"бекенд віддав {exc.response.status_code}", text
+            )
             return
         except Exception as exc:
             # Бекенд ліг, таймаут, обрив стріму: раніше це вилітало з хендлера
             # й людина не бачила взагалі нічого.
             logger.exception("запит не дійшов")
-            await message.reply(
+            await target.reply(
                 "Вибач, зараз не можу відповісти. Спробуй трохи пізніше."
             )
-            await alert(bot, message, f"{type(exc).__name__}: {exc}")
+            await alert(bot, message, f"{type(exc).__name__}: {exc}", text)
             return
         finally:
             tick.cancel()
@@ -159,11 +185,11 @@ async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
                 media_task.cancel()
 
     if not reply:
-        await message.reply("Спершу підтверди членство — натисни /start")
+        await target.reply("Спершу підтверди членство — натисни /start")
         return
     logger.info("reply: %d символів, починається з %r", len(reply), reply[:80])
     try:
-        await message.reply_rich(
+        await target.reply_rich(
             rich_message=InputRichMessage(markdown=rich.prepare(reply)),
             reply_markup=keyboard(answer_id) if answer_id else None,
         )
@@ -171,7 +197,7 @@ async def handle_chat(message: types.Message, api_client: ApiClient, bot: Bot):
         # Решту збоїв розбору наперед не передбачити, а готова відповідь
         # важливіша за розмітку, тож вона йде голим текстом.
         logger.warning("markdown не розібрався, відповідь іде текстом", exc_info=True)
-        await message.reply_rich(
+        await target.reply_rich(
             rich_message=InputRichMessage(html=rich.plain(reply)),
             reply_markup=keyboard(answer_id) if answer_id else None,
         )

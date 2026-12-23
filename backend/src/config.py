@@ -91,6 +91,10 @@ class Settings(BaseSettings):
     # (список — `agy models`). Порожнє значення блокує відповіді через agy
     # з причиною в /admin, див. models_check.
     AGY_MODEL: str = ""
+    # Адреса внутрішнього MCP цього ж backend (`http://127.0.0.1:8000/agent/mcp`):
+    # agy сам веде цикл і бере інструменти звідти, див. generation/agent_mcp.py.
+    # Порожньо — цикл веде backend, а agy дає лише кроки моделі.
+    AGY_MCP_URL: str = ""
     AGY_TURN_TIMEOUT: float = 120
     AGY_MAX_PROCS: int = 10
     AGY_STATE_TTL_DAYS: float = 3

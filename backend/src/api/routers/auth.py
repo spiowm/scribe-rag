@@ -4,8 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.dependencies import get_db, get_mongo, get_user
-from src.api.schemas import LinkRequest, LoginCodeResponse, UserResponse
+from src.api.schemas import (
+    LinkRequest,
+    LoginCodeResponse,
+    StartRequest,
+    UserResponse,
+)
 from src.connectors.mongo import MongoConnector
+from src.models.bot_start import BotStart
 from src.models.user import User
 from src.repository import login_codes, users
 
@@ -13,6 +19,13 @@ router = APIRouter(
     prefix="/auth",
     tags=["Auth"],
 )
+
+
+@router.post("/start", status_code=204)
+async def start(body: StartRequest, db: AsyncSession = Depends(get_db)) -> None:
+    """Записує натискання Start. Членство тут ще не відоме."""
+    db.add(BotStart(telegram_id=body.telegram_id, source=body.source))
+    await db.commit()
 
 
 @router.post("/link", response_model=UserResponse)
@@ -23,6 +36,7 @@ async def link(
 ):
     existing_user = await users.get_user_by_telegram_id(db, body.telegram_id)
     if existing_user:
+        await users.refresh_username(db, existing_user, body.telegram_username or "")
         return existing_user
 
     normalized_phone = "0" + re.sub(r"\D", "", body.phone)[-9:]

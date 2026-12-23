@@ -46,16 +46,16 @@ The backend syncs Notion and Drive and then refreshes drive permissions on its o
 
 The optional sticker catalog enables inline search for linked BEST members and lets the bot send a relevant sticker while it generates a private-chat reply. Inline search uses all cataloged stickers. Automatic selection offers a model stickers with `standalone_score == 3` and the closest photo memes, so every private reply gets a reaction (details below). The reaction carries a button that opens inline sticker search in the same chat, the way the `via @bot` label on an inline result does, so people discover the search. A member turns the reaction off or back on with `/stickers`; while it is off, the backend skips the selection entirely, and inline search keeps working.
 
-Build the catalog from the prepared data and Gemini cache in the `best-stickers` project. Set `--env-file` to a protected file with the target bot token. Telegram file IDs are specific to that bot. [Telegram Bot API](https://core.telegram.org/bots/api#sending-files)
+Build and upload the catalog from the `best-stickers` project. It needs the token of the target bot, because Telegram file IDs are specific to that bot. [Telegram Bot API](https://core.telegram.org/bots/api#sending-files)
 
 ```bash
-uv run python -m best_stickers.export_sticker_snapshot \
-  --data-dir /path/to/prepared/sticker-data \
-  --env-file /path/to/target-bot.env --token-var BOT_TOKEN \
-  --output /path/to/stickers.npz
+uv run best-stickers add https://t.me/addstickers/PackName
+uv run best-stickers publish
 ```
 
-For Compose, place the resulting catalog in the existing private R2 bucket and set `STICKERS_INDEX_R2_KEY` to its object key; it defaults to `stickers/best_lviv_assistant_bot.npz`, the catalog of the production bot. Set it to a non-existent key to disable stickers. For host development, set `STICKERS_INDEX_PATH` to the local file instead. Set `TELEGRAM_BOT_USERNAME` to the target bot username in the backend environment. The backend validates the username and model at startup. Restart it to load a new catalog or clear the setting to disable sticker search and automatic selection. Automatic selection asks `STICKER_PICKER_MODEL` (default `gemini-3.8-flash`, thinking level `STICKER_PICKER_THINKING`, default `low`) to choose one sticker or photo meme from about 50 candidates through the Gemini API, roughly 5k input tokens per message; `STICKER_PICKER_BACKUP_MODEL` (default `gemini-3.5-flash` with `minimal` thinking) starts at the same time, and its choice is used when the main model has not answered within 4.5 seconds. When both fail or take longer than 7 seconds, the similarity formula is used, and when it finds nothing, a generic reaction sticker is sent, so every private reply gets a reaction. Set `STICKER_PICKER_MODEL` to an empty value to use only the formula.
+Then the bot owner sends `/stickers_reload` to the bot. The backend reads the catalog again without a restart and replies with the number of stickers before and after; if the new file cannot be loaded, the previous catalog keeps working.
+
+For Compose, the catalog lives in the existing private R2 bucket; set `STICKERS_INDEX_R2_KEY` to its object key, which defaults to `stickers/best_lviv_assistant_bot.npz`, the catalog of the production bot. Set it to a non-existent key to disable stickers. For host development, set `STICKERS_INDEX_PATH` to the local file instead. Set `TELEGRAM_BOT_USERNAME` to the target bot username in the backend environment. The backend validates the username and model at startup and on reload. Clear the setting and restart it to disable sticker search and automatic selection. Automatic selection asks `STICKER_PICKER_MODEL` (default `gemini-3.8-flash`, thinking level `STICKER_PICKER_THINKING`, default `low`) to choose one sticker or photo meme from about 50 candidates through the Gemini API, roughly 5k input tokens per message; `STICKER_PICKER_BACKUP_MODEL` (default `gemini-3.5-flash` with `minimal` thinking) starts at the same time, and its choice is used when the main model has not answered within 4.5 seconds. When both fail or take longer than 7 seconds, the similarity formula is used, and when it finds nothing, a generic reaction sticker is sent, so every private reply gets a reaction. Set `STICKER_PICKER_MODEL` to an empty value to use only the formula.
 
 The backend serves the catalog only to the Telegram bot ID recorded in the artifact. Enable inline mode with `/setinline` in BotFather for that bot. Verify a linked account can find a sticker from another chat and an unlinked account sees the membership prompt. Ordinary Telegram messages still use the private chat with the bot.
 
@@ -66,6 +66,28 @@ Inline mode also finds documents without the model: `@bot ?query` in any chat li
 ## Inline usage log
 
 The backend records every inline result page in `inline_searches`: who searched, sticker or document mode, the query, the chat type and the results in order. Telegram sends a query on almost every keystroke, so a row is a typing state rather than a finished question. With inline feedback on (`/setinlinefeedback` in BotFather, set to 100%), the bot also reports what the person posted; the backend stores it in `inline_choices` with its position in the results. Telegram does not tell the bot which chat a result went to, only its type. Each private reply also keeps the reaction it got (sticker `file_unique_id` or meme ID) under `media` in `messages.run`. `/admin` shows how many people used inline search, how many results they sent, and the queries most often followed by a choice. [Inline log](../backend/src/repository/inline_log.py)
+
+## Links from the infobook bot
+
+A person's card in the infobook bot links to `https://t.me/<bot>?start=ib_<key>`. The key is a hash of the name from the member directory (`card_key` in [`mongo.py`](../backend/src/connectors/mongo.py)), because the directory import recreates MongoDB ids every night. Both bots compute it, so change the formula in both at once. A linked member sees the question about that person and gets the answer. Anyone else is asked for a phone number first, and the question is asked right after confirmation. The pending question lives in the bot's memory: after a restart the person has to tap the card again.
+
+Every Start press is stored in `bot_starts` with its origin (`infobook`, `mcp_login` or none), including people who never share a phone number. `/admin` shows how many people pressed Start in the last seven days, how many of them are still not linked, and how many times a card was opened. A bot can write only to people who have started it, so this table also shows who a broadcast can reach.
+
+Answers requested from a card carry `"source": "infobook"` in `messages.run`:
+
+```sql
+select date_trunc('week', m.created_at)::date as week,
+       count(*) as answers, count(distinct s.user_id) as people
+from messages m join chat_sessions s on s.id = m.session_id
+where m.run->>'source' = 'infobook'
+group by 1 order by 1;
+```
+
+## Weekly digest
+
+`/digest` shows a member their last seven days: new mailing-list threads, marked when the first letter names the member, mentions of the member in new documents, and new documents grouped by drive. Drives that match a current position come first. A button under the report subscribes the member to receive it every Monday at 10:00 Kyiv time. The subscription is off by default, and only the member can turn it on; it turns off when the member blocks the bot. The backend decides who is due and the bot sends, so a bot that was down for more than 12 hours after the scheduled time skips that week.
+
+The digest does not use the model. It reads PostgreSQL with the same drive permissions and `/drives` choices as search. Spreadsheets and documents that name more than 15 active members count as lists, not as mentions. Only documents first stored after the `documents.created_at` column was added count as new, so the drive section fills up over the first week. [Digest](../backend/src/digest.py)
 
 ## Mailing-list archive
 
@@ -130,7 +152,7 @@ The entrypoint generates a keyring password and stores it in the volume when `KE
 
 On startup the backend also writes `.gemini/antigravity-cli/settings.json` in the agy home. It adds deny rules for shell commands, file access and URL tools and sets `telemetryEnabled` to false, keeping any other keys. agy 1.2.10 has no rule for its built-in web search, so `search_web` stays available. The setting is not a substitute for the data-usage settings of the Antigravity account. [Settings writer](../backend/src/generation/agy_process.py)
 
-If agy answers fail, check the backend logs for authentication errors and repeat sign-in if needed. The home volume preserves the keyring across container replacements. The reply footer shows the answering provider when a response succeeds.
+If agy answers fail, check the backend logs for authentication errors and repeat sign-in if needed. `/admin` shows how much of the five-hour and weekly agy quota is left, read with `agy -p /usage`, which makes no model call; if agy is signed out, that line shows the error instead. The quota belongs to the account, so other agy sessions of the same account count too. The home volume preserves the keyring across container replacements. The reply footer shows the answering provider when a response succeeds.
 
 ## Host development
 
@@ -152,3 +174,7 @@ uv run --env-file ../.env python -m src.main
 ```
 
 For host-side agy, install the CLI and sign in with the same home directory that the backend uses for the subprocess. See `AGY_HOME` in [backend settings](../backend/src/config.py) and subprocess environment setup in [agy process](../backend/src/generation/agy_process.py).
+
+### Let agy run the tool loop (experimental)
+
+By default the backend runs the loop and asks agy for one step at a time. With `AGY_MCP_URL` set, agy runs the loop itself and calls the bot's tools over an internal MCP endpoint at `/agent/mcp`. The URL must point back to the same backend process through `127.0.0.1`, for example `http://127.0.0.1:8000/agent/mcp`. Every reply gets its own random token, which carries the asker's drive access and stops working when the reply ends. Leave the variable empty to turn the mode off. See [agent MCP](../backend/src/generation/agent_mcp.py).

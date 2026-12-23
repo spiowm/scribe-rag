@@ -42,6 +42,7 @@ services:
       GOOGLE_DRIVE_CREDENTIALS_JSON: ${GOOGLE_DRIVE_CREDENTIALS_JSON:?}
       # модель відповідей agy без дефолту; список — `agy models`
       AGY_MODEL: ${AGY_MODEL:-}
+      AGY_MCP_URL: ${AGY_MCP_URL:-}
       # робочі диски в пошуку (id через кому); порожньо — лише загальне
       GOOGLE_DRIVE_IDS: ${GOOGLE_DRIVE_IDS:-}
       GOOGLE_DRIVE_GENERAL_ID: ${GOOGLE_DRIVE_GENERAL_ID:-}

@@ -1,30 +1,43 @@
+import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pymongo.errors import PyMongoError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.dependencies import get_admin, get_db, get_gdrive_connector, get_mongo
 from src.api.schemas import AutosyncRequest, GroupImportRequest
 from src.connectors.gdrive import GDriveConnector
 from src.connectors.mongo import MongoConnector
-from src.generation import models_check
+from src.generation import agy_quota, models_check
 from src.ingestion import autosync, mail_sync
 from src.models.user import User
-from src.repository import access, stats
+from src.repository import access, stats, users
+from src.vectorstore.stickers import load_sticker_index
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("/stats")
 async def read_stats(
     admin: User = Depends(get_admin),
     db: AsyncSession = Depends(get_db),
+    mongo: MongoConnector = Depends(get_mongo),
 ) -> dict:
     """Зведення для власника. Малює його бот — тут лише цифри."""
     mail = mail_sync.problems(await mail_sync.get_state(db), datetime.now(UTC))
+    try:
+        stale_nicks = await users.stale_nicks(db, mongo)
+    except PyMongoError:
+        # Решта зведення від довідника не залежить.
+        logger.warning("ніки не звірено: довідник недоступний", exc_info=True)
+        stale_nicks = []
     return {
         **await stats.overview(db),
         "problems": {**models_check.PROBLEMS, **mail},
+        "stale_nicks": stale_nicks,
+        "agy_quota": await agy_quota.read_quota(),
     }
 
 
@@ -53,6 +66,21 @@ async def set_autosync(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     return await autosync.set_hours(db, body.hours)
+
+
+@router.post("/stickers/reload")
+async def reload_stickers(
+    request: Request, admin: User = Depends(get_admin)
+) -> dict[str, int]:
+    """Перечитує каталог стікерів, щоб нові паки з'явились без редеплою."""
+    state = request.app.state
+    index = await load_sticker_index()
+    if index is None:
+        # Робочий каталог лишається: зіпсований файл не має вимкнути стікери.
+        raise HTTPException(502, "stickers_not_loaded")
+    before = state.stickers.size if state.stickers else 0
+    state.stickers = state.memes.stickers = index
+    return {"before": before, "after": index.size}
 
 
 @router.post("/drives/refresh")

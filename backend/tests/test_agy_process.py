@@ -76,6 +76,43 @@ def test_fresh_or_repeated_on_purpose_is_not_stale():
     assert stale_answer({"structured_output": CALLS, "response": fenced}, CALLS) is None
 
 
+def test_step_written_as_text_is_parsed_not_shown(tmp_path):
+    step = {"action": "answer", "answer": "Готово"}
+    results = [
+        {"status": "SUCCESS", "structured_output": CALLS, "response": ""},
+        {
+            "status": "SUCCESS",
+            "structured_output": CALLS,
+            "response": f"```json\n{json.dumps(step, ensure_ascii=False)}\n```",
+        },
+    ]
+    events = [{"event": "init", "conversation_id": "c1"}]
+    events += [{"event": "result", "result": result} for result in results]
+    (tmp_path / "out").write_text("".join(json.dumps(e) + "\n" for e in events))
+    script = tmp_path / "agy"
+    # cat тримає процес живим, доки відкритий stdin
+    script.write_text(f"#!/bin/sh\ncat '{tmp_path}/out'\ncat > /dev/null\n")
+    script.chmod(0o755)
+    proc = AgyProcess(
+        bin_path=str(script),
+        home=str(tmp_path),
+        workdir=str(tmp_path),
+        model="m",
+        schema_path=str(tmp_path / "schema.json"),
+        turn_timeout=5,
+    )
+
+    async def run() -> dict:
+        try:
+            await proc.start()
+            await proc.send("питання")
+            return await proc.send("результати")
+        finally:
+            await proc.close()
+
+    assert asyncio.run(run())["structured_output"] == step
+
+
 def settings_file(home: Path) -> Path:
     return home / ".gemini" / "antigravity-cli" / "settings.json"
 

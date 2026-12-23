@@ -1,3 +1,4 @@
+import hashlib
 import re
 from datetime import datetime
 
@@ -85,11 +86,34 @@ def telegram_nick(text: str) -> str | None:
     return (m.group(1) or m.group(2)) if m else None
 
 
+def same_nick(one: str | None, other: str | None) -> bool:
+    """Чи це один нік: без огляду на регістр, «@» і `t.me/`."""
+
+    def key(nick: str | None) -> str:
+        nick = (nick or "").strip()
+        return (telegram_nick(nick) or nick).lower()
+
+    return key(one) == key(other)
+
+
 def vp_short(text: str) -> str:
     """«Vice president for IT», «VP for IT» → «VP4IT»."""
     for code, pattern in VP_PATTERNS.items():
         text = re.sub(pattern, f"VP4{code}", text, flags=re.IGNORECASE)
     return text
+
+
+def card_key(member: dict) -> str:
+    """Ключ людини в посиланні з картки інфобук-бота (`t.me/<бот>?start=ib_<ключ>`).
+
+    Не `_id`: імпорт довідника щоночі перестворює колекцію, і вчорашня картка
+    вказувала б у нікуди. Не нік: він змінюється і є не в усіх. Хеш телефону
+    легко перебрати, а хеш імені не каже нічого, чого немає на самій картці.
+    Та сама формула — в інфобук-боті, `assistant_link`; міняти лише разом.
+    """
+    name = f"{member.get('last_name') or ''} {member.get('first_name') or ''}"
+    normalized = " ".join(name.split()).lower()
+    return hashlib.sha256(normalized.encode()).hexdigest()[:16]
 
 
 class MongoConnector:
@@ -102,6 +126,24 @@ class MongoConnector:
 
     async def find_member_by_phone(self, phone: str) -> dict | None:
         return await self._members.find_one({"phone_number": phone})
+
+    async def find_member_by_card(self, key: str) -> dict | None:
+        """Людина з картки інфобук-бота. Ключ у базі не зберігається, бо його
+        стер би імпорт, а перебрати кілька сотень імен — мілісекунди."""
+        names = self._members.find({}, {"_id": 0, "first_name": 1, "last_name": 1})
+        return await anext((m async for m in names if card_key(m) == key), None)
+
+    async def find_members_by_phones(self, phones: list[str]) -> list[dict]:
+        return await self._members.find(
+            {"phone_number": {"$in": phones}},
+            {
+                "_id": 0,
+                "first_name": 1,
+                "last_name": 1,
+                "phone_number": 1,
+                "telegram_username": 1,
+            },
+        ).to_list(None)
 
     async def search_members(self, name: str, limit: int = 5) -> list[dict]:
         """Шукає членів за фрагментом імені або за ніком Telegram.
@@ -362,6 +404,11 @@ class MongoConnector:
                 )
             ]
         return result
+
+    async def directory(self) -> list[dict]:
+        """Імена всіх членів: звіт відрізняє за ними однофамільців і списки."""
+        fields = {"_id": 0, "first_name": 1, "last_name": 1, "state": 1}
+        return await self._members.find({}, fields).to_list(None)
 
     async def emails(self) -> set[str]:
         """Усі пошти довідника, нормалізовані так само, як у доступах."""
