@@ -111,11 +111,30 @@ def search_as_text(results: list[dict]) -> str:
             url=first["url"],
             path=first.get("path"),
             source_id=source_id,
+            last_edited=first.get("last_edited"),
         )
         # Фрагменти одного документа не обовʼязково сусідні — розрив позначено.
         body = "\n\n[…]\n\n".join(_fragment(item) for item in items)
         blocks.append(f"<document {head}>\n{body}\n</document>")
     return "\n\n".join(blocks)
+
+
+def changed_as_text(result: dict) -> str:
+    """Перелік змінених документів: по порожньому тегу на документ."""
+    results = result["results"]
+    if not results:
+        return ""
+    lines = [f"Змінених документів: {result['total']}, показано {len(results)}."]
+    for item in results:
+        head = _attrs(
+            title=item["title"],
+            url=item["url"],
+            path=item.get("path"),
+            source_id=item["source_id"],
+            last_edited=item["last_edited"],
+        )
+        lines.append(f"<document {head}/>")
+    return "\n".join(lines)
 
 
 def mail_as_text(result: dict) -> str:
@@ -232,7 +251,10 @@ async def call_tool(ctx, params) -> types.CallToolResult:
         raise
     ms = round((time.monotonic() - started) * 1000)
     if params.name == "search_knowledge_base" and "results" in result:
-        text = search_as_text(result["results"]) or "Нічого не знайдено."
+        # `total` є лише в переліку змін, у пошуку його немає
+        listed = "total" in result
+        text = changed_as_text(result) if listed else search_as_text(result["results"])
+        text = text or "Нічого не знайдено."
     elif params.name == "search_mail" and "results" in result:
         text = mail_as_text(result) or "Нічого не знайдено."
     elif params.name == "get_document" and "text" in result:
