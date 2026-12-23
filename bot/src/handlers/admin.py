@@ -17,6 +17,9 @@ KYIV = ZoneInfo("Europe/Kyiv")
 AUTOSYNC_USAGE = "/autosync 24 — синк кожні 24 год, /autosync off — вимкнути."
 SOURCES = {"notion": "Notion", "gdrive": "Drive"}
 
+# Вікна квоти agy, як їх називає `/usage`.
+WINDOWS = {"5h": "5 год", "weekly": "тиждень"}
+
 MARKS = {1: "👍", -1: "👎"}
 # Скільки символів питання й відповіді лізе в рядок зведення.
 QUESTION_HEAD, ANSWER_HEAD = 70, 90
@@ -87,6 +90,25 @@ def render_run(run: dict | None) -> str:
     return f"\n<code>{html.escape(line)}</code> — {tail}"
 
 
+def render_quota(quota: dict) -> list[str]:
+    """Залишок підписки agy. Квота спільна з іншими запусками того ж акаунта."""
+    if "error" in quota:
+        return [f"🔋 Ліміт agy: ✗ {html.escape(quota['error'])}"]
+    lines = ["🔋 <b>Ліміт agy, залишок</b>"]
+    for group in quota["groups"]:
+        parts = []
+        for window in group["windows"]:
+            left, reset = window["left"], window.get("reset")
+            part = WINDOWS.get(window["window"], str(window["window"]))
+            part += f" {left:.0%}" if left is not None else " ?"
+            # Час оновлення потрібен, лише коли щось уже витрачено.
+            if reset and left is not None and left < 1:
+                part += f" (оновиться {_when(reset)})"
+            parts.append(part)
+        lines.append(f"{html.escape(group['name'])}: {html.escape(' · '.join(parts))}")
+    return lines
+
+
 def render(data: dict) -> str:
     """Малює зведення. Бекенд віддає лише цифри, вигляд — тут."""
     median = data.get("median_secs")
@@ -108,6 +130,8 @@ def render(data: dict) -> str:
     ]
     for key, text in (data.get("problems") or {}).items():
         lines.insert(1, f"⚠️ <b>{html.escape(key)}</b>: {html.escape(text)}")
+    if quota := data.get("agy_quota"):
+        lines += ["", *render_quota(quota)]
     if data.get("top_chosen"):
         lines += ["", "<b>Інлайн: що шукали й надіслали</b>"]
     for row in data.get("top_chosen") or []:
