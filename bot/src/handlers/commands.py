@@ -2,11 +2,13 @@ import html
 
 import httpx
 from aiogram import Bot, F, Router, types
-from aiogram.filters import Command, CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart
+from aiogram.fsm.context import FSMContext
 from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 
 from src.api_client import ApiClient
 from src.config import settings
+from src.handlers.card import PENDING, PREFIX, ask_about_card
 from src.handlers.onboarding import help_text, starter_kb
 
 router = Router()
@@ -50,6 +52,30 @@ async def cmd_mcp_login(message: types.Message, api_client: ApiClient):
         "<i>Код діє 5 хв і спрацює один раз.</i>",
         parse_mode="HTML",
         disable_web_page_preview=True,
+    )
+
+
+# Кнопка «Дізнатись більше» на картці людини в інфобук-боті. Теж вище за cmd_start.
+@router.message(CommandStart(deep_link=True, magic=F.args.startswith(PREFIX)))
+async def cmd_card(
+    message: types.Message,
+    command: CommandObject,
+    api_client: ApiClient,
+    bot: Bot,
+    state: FSMContext,
+):
+    assert message.from_user and command.args
+    key = command.args.removeprefix(PREFIX)
+    if await ask_about_card(message, key, api_client, bot):
+        return
+    # Питання чекає на номер: його поставить on_contact.
+    await state.update_data({PENDING: key})
+    await message.reply(
+        f"Привіт, {html.escape(message.from_user.first_name)}! Я асистент BEST Lviv "
+        "і розповім про людину з картки, щойно підтвердиш, що ти член осередку.\n\n"
+        "🔐 Поділись номером телефону кнопкою знизу.",
+        parse_mode="HTML",
+        reply_markup=kb,
     )
 
 

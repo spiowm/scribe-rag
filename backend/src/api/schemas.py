@@ -19,6 +19,13 @@ class ChatRequest(BaseModel):
     telegram_id: int
     message: str
     bot_id: int | None = None
+    # Звідки прийшло питання, якщо людина набрала його не сама.
+    source: Literal["infobook"] | None = None
+
+
+class CardRequest(BaseModel):
+    telegram_id: int
+    key: str
 
 
 class ChatResponse(BaseModel):

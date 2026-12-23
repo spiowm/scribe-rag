@@ -50,7 +50,7 @@ def test_waiting_media_does_not_hold_up_reply(
                 finally:
                     media_cancelled.set()
 
-        async def chat_stream(message, telegram_id, bot_id):
+        async def chat_stream(message, telegram_id, bot_id, source):
             assert (message, telegram_id, bot_id) == ("Що таке ІЯК?", 42, 1)
             yield event
             await media_started.wait()

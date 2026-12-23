@@ -67,6 +67,20 @@ Inline mode also finds documents without the model: `@bot ?query` in any chat li
 
 The backend records every inline result page in `inline_searches`: who searched, sticker or document mode, the query, the chat type and the results in order. Telegram sends a query on almost every keystroke, so a row is a typing state rather than a finished question. With inline feedback on (`/setinlinefeedback` in BotFather, set to 100%), the bot also reports what the person posted; the backend stores it in `inline_choices` with its position in the results. Telegram does not tell the bot which chat a result went to, only its type. Each private reply also keeps the reaction it got (sticker `file_unique_id` or meme ID) under `media` in `messages.run`. `/admin` shows how many people used inline search, how many results they sent, and the queries most often followed by a choice. [Inline log](../backend/src/repository/inline_log.py)
 
+## Links from the infobook bot
+
+A person's card in the infobook bot links to `https://t.me/<bot>?start=ib_<key>`. The key is a hash of the name from the member directory (`card_key` in [`mongo.py`](../backend/src/connectors/mongo.py)), because the directory import recreates MongoDB ids every night. Both bots compute it, so change the formula in both at once. A linked member sees the question about that person and gets the answer. Anyone else is asked for a phone number first, and the question is asked right after confirmation. The pending question lives in the bot's memory: after a restart the person has to tap the card again.
+
+Answers requested from a card carry `"source": "infobook"` in `messages.run`:
+
+```sql
+select date_trunc('week', m.created_at)::date as week,
+       count(*) as answers, count(distinct s.user_id) as people
+from messages m join chat_sessions s on s.id = m.session_id
+where m.run->>'source' = 'infobook'
+group by 1 order by 1;
+```
+
 ## Mailing-list archive
 
 `search_mail` searches the archive of the Google Group named in `MAIL_GROUP` (default `best-lviv`). Only the first message of each thread is embedded, into the Qdrant collection `QDRANT_MAIL_COLLECTION` (default `mail`). Replies stay in the `mail_messages` table, and `get_document` returns the whole thread. Attachments are not imported: results list their names and link to the message in Google Groups. Without a query, `search_mail` lists the newest threads of a period straight from PostgreSQL. Results come ten letters per `page`; with names in `terms`, `total` counts the letters that contain them. [Mail import](../backend/src/ingestion/mail.py)

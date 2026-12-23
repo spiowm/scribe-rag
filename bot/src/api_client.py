@@ -129,11 +129,29 @@ class ApiClient:
         response.raise_for_status()
         return response.json()["enabled"]
 
+    async def card_question(self, telegram_id: int, key: str) -> str:
+        """Питання про людину з картки інфобук-бота. HTTPStatusError 403 —
+        номер ще не підтверджено, 404 — такої людини в довіднику немає."""
+        response = await self._client.post(
+            "/chat/card", json={"telegram_id": telegram_id, "key": key}
+        )
+        response.raise_for_status()
+        return response.json()["question"]
+
     async def chat_stream(
-        self, message: str, telegram_id: int, bot_id: int | None = None
+        self,
+        message: str,
+        telegram_id: int,
+        bot_id: int | None = None,
+        source: str | None = None,
     ):
         """Віддає події одна за одною: статуси, потім відповідь."""
-        payload = {"telegram_id": telegram_id, "message": message, "bot_id": bot_id}
+        payload = {
+            "telegram_id": telegram_id,
+            "message": message,
+            "bot_id": bot_id,
+            "source": source,
+        }
         async with self._client.stream("POST", "/chat/stream", json=payload) as resp:
             resp.raise_for_status()
             async for line in resp.aiter_lines():
