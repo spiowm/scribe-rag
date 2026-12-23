@@ -60,7 +60,9 @@ async def cmd_start(message: types.Message, api_client: ApiClient, bot: Bot):
     # /start прилітає й від уже прив'язаних: з меню, після очищення чату,
     # з посилання на бота. Їм кнопка з номером ні до чого.
     try:
-        user = await api_client.me(message.from_user.id)
+        user = await api_client.me(
+            message.from_user.id, message.from_user.username or ""
+        )
     except httpx.HTTPError:
         user = None  # бекенд недоступний: показуємо кнопку, прив'язка сама скаже, що не так
     if user is not None:

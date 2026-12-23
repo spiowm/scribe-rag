@@ -41,10 +41,13 @@ class ApiClient:
 
         return UserResponse.model_validate(response.json())
 
-    async def me(self, telegram_id: int) -> UserResponse | None:
-        """None — людина ще не підтвердила номер."""
+    async def me(
+        self, telegram_id: int, telegram_username: str
+    ) -> UserResponse | None:
+        """None — людина ще не підтвердила номер. Нік бекенд запам'ятовує."""
         response = await self._client.post(
-            "/auth/me", json={"telegram_id": telegram_id}
+            "/auth/me",
+            json={"telegram_id": telegram_id, "telegram_username": telegram_username},
         )
         if response.status_code == 403:
             return None
@@ -130,10 +133,20 @@ class ApiClient:
         return response.json()["enabled"]
 
     async def chat_stream(
-        self, message: str, telegram_id: int, bot_id: int | None = None
+        self,
+        message: str,
+        telegram_id: int,
+        telegram_username: str,
+        bot_id: int | None = None,
     ):
-        """Віддає події одна за одною: статуси, потім відповідь."""
-        payload = {"telegram_id": telegram_id, "message": message, "bot_id": bot_id}
+        """Віддає події одна за одною: статуси, потім відповідь. Нік бекенд
+        запам'ятовує: в інфобуці він застаріває."""
+        payload = {
+            "telegram_id": telegram_id,
+            "telegram_username": telegram_username,
+            "message": message,
+            "bot_id": bot_id,
+        }
         async with self._client.stream("POST", "/chat/stream", json=payload) as resp:
             resp.raise_for_status()
             async for line in resp.aiter_lines():

@@ -85,6 +85,16 @@ def telegram_nick(text: str) -> str | None:
     return (m.group(1) or m.group(2)) if m else None
 
 
+def same_nick(one: str | None, other: str | None) -> bool:
+    """Чи це один нік: без огляду на регістр, «@» і `t.me/`."""
+
+    def key(nick: str | None) -> str:
+        nick = (nick or "").strip()
+        return (telegram_nick(nick) or nick).lower()
+
+    return key(one) == key(other)
+
+
 def vp_short(text: str) -> str:
     """«Vice president for IT», «VP for IT» → «VP4IT»."""
     for code, pattern in VP_PATTERNS.items():

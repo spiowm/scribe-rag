@@ -8,7 +8,7 @@ from typing import Any
 from google.genai import types
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.connectors.mongo import MongoConnector
+from src.connectors.mongo import MongoConnector, same_nick, telegram_nick
 from src.db import async_session_maker
 from src.ingestion.mail import (
     KYIV,
@@ -21,6 +21,7 @@ from src.ingestion.mail import (
 from src.models.mail import MailMessage
 from src.repository import documents
 from src.repository import mail as mail_rows
+from src.repository import users
 from src.text import drop_apostrophes
 from src.vectorstore.mail import Letter, MailRepository
 from src.vectorstore.qdrant import QdrantRepository
@@ -460,10 +461,46 @@ def _partial_match_note(name: str, people: list[dict]) -> str | None:
     )
 
 
+async def _member_by_fresh_nick(mongo: MongoConnector, name: str) -> list[dict]:
+    """Людина за ніком, якого в інфобуці ще немає, але з яким вона писала боту."""
+    nick = telegram_nick(name)
+    if nick is None:
+        return []
+    async with async_session_maker() as db:
+        user = await users.get_user_by_username(db, nick)
+    member = await mongo.find_member_by_phone(user.phone_number) if user else None
+    return [{k: v for k, v in member.items() if k != "_id"}] if member else []
+
+
+async def _fresh_nick(member: dict) -> dict:
+    """Поля картки з ніком, з яким людина востаннє писала боту.
+
+    Інфобук ведуть руками, і після зміни ніка посилання в ньому мертве. Нік
+    інфобука лишається поруч: людина могла давно не писати боту, а таблицю
+    тим часом виправили.
+    """
+    async with async_session_maker() as db:
+        user = await users.get_user_by_phones(db, member.get("phone_number") or [])
+    if user is None or same_nick(
+        user.telegram_username, member.get("telegram_username")
+    ):
+        return {}
+    nick = user.telegram_username
+    return {
+        "telegram_username": nick,
+        "telegram_link": f"https://t.me/{nick}" if nick else "",
+        "telegram_username_in_infobook": member.get("telegram_username") or "",
+    }
+
+
 async def run_find_person(mongo: MongoConnector, name: str) -> dict:
     """Шукає людину в інфобуці"""
     try:
         docs = await mongo.search_members(name)
+        if not docs:
+            docs = await _member_by_fresh_nick(mongo, name)
+        if docs:
+            docs[0] = {**docs[0], **await _fresh_nick(docs[0])}
     except Exception:
         logger.exception("tool find_person failed: %r", name)
         return {"error": "довідник членів тимчасово недоступний"}
