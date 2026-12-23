@@ -39,6 +39,11 @@ class RateRequest(BaseModel):
     value: Literal[1, -1]
 
 
+class StartRequest(BaseModel):
+    telegram_id: int
+    source: Literal["infobook", "mcp_login"] | None = None
+
+
 class LinkRequest(BaseModel):
     telegram_id: int
     telegram_username: str | None = None

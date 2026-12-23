@@ -133,6 +133,11 @@ def render(data: dict) -> str:
             f" · надіслали стікерів {data.get('sticker_choices', 0)},"
             f" документів {data.get('document_choices', 0)}"
         ),
+        (
+            f"Start: людей {data.get('starters', 0)}"
+            f" (без номера {data.get('unlinked', 0)})"
+            f" · переходів з карток {data.get('card_taps', 0)}"
+        ),
     ]
     for key, text in (data.get("problems") or {}).items():
         lines.insert(1, f"⚠️ <b>{html.escape(key)}</b>: {html.escape(text)}")

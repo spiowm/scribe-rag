@@ -25,9 +25,11 @@ ROUTERS = (commands.router, onboarding.router, chat.router)
 class Backend:
     """Бекенд, у якому людина прив'язується через /auth/link."""
 
-    def __init__(self, linked: bool, card: int = 200, stream: int = 200):
+    def __init__(self, linked: bool, card: int = 200, stream: int = 200, start: int = 204):
         self.linked, self.card, self.stream = linked, card, stream
+        self.start = start
         self.asked: list[dict] = []
+        self.starts: list[str | None] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body, path = json.loads(request.content), request.url.path
@@ -37,6 +39,9 @@ class Backend:
             "first_name": "Тест",
             "last_name": "Тестчук",
         }
+        if path == "/auth/start":
+            self.starts.append(body["source"])
+            return httpx.Response(self.start)
         if path == "/auth/link":
             self.linked = True
             return httpx.Response(200, json=user)
@@ -174,3 +179,25 @@ def test_typed_question_has_no_source(monkeypatch):
     assert [(b["message"], b["source"]) for b in backend.asked] == [
         ("Хто такий Тестчук?", None)
     ]
+
+
+@pytest.mark.parametrize(
+    ("text", "starts"),
+    [
+        ("/start", [None]),
+        ("/start mcp_login", ["mcp_login"]),
+        (CARD, ["infobook"]),
+        ("/help", []),
+        ("/mcp_login", []),
+    ],
+)
+def test_start_is_recorded_before_linking(monkeypatch, text, starts):
+    backend = Backend(linked=False)
+    assert talk(monkeypatch, backend, message(text=text))
+    assert backend.starts == starts
+
+
+def test_failed_start_record_does_not_stop_reply(monkeypatch):
+    backend = Backend(linked=True, start=500)
+    talk(monkeypatch, backend, message(text=CARD))
+    assert [item["message"] for item in backend.asked] == [QUESTION]

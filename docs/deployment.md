@@ -71,6 +71,8 @@ The backend records every inline result page in `inline_searches`: who searched,
 
 A person's card in the infobook bot links to `https://t.me/<bot>?start=ib_<key>`. The key is a hash of the name from the member directory (`card_key` in [`mongo.py`](../backend/src/connectors/mongo.py)), because the directory import recreates MongoDB ids every night. Both bots compute it, so change the formula in both at once. A linked member sees the question about that person and gets the answer. Anyone else is asked for a phone number first, and the question is asked right after confirmation. The pending question lives in the bot's memory: after a restart the person has to tap the card again.
 
+Every Start press is stored in `bot_starts` with its origin (`infobook`, `mcp_login` or none), including people who never share a phone number. `/admin` shows how many people pressed Start in the last seven days, how many of them are still not linked, and how many times a card was opened. A bot can write only to people who have started it, so this table also shows who a broadcast can reach.
+
 Answers requested from a card carry `"source": "infobook"` in `messages.run`:
 
 ```sql

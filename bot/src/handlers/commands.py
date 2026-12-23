@@ -1,4 +1,5 @@
 import html
+import logging
 
 import httpx
 from aiogram import Bot, F, Router, types
@@ -11,7 +12,24 @@ from src.config import settings
 from src.handlers.card import PENDING, PREFIX, ask_about_card
 from src.handlers.onboarding import help_text, starter_kb
 
+logger = logging.getLogger(__name__)
 router = Router()
+
+
+@router.message.middleware()
+async def record_start(handler, message: types.Message, data: dict):
+    """Записує кожен /start з джерелом переходу; збій запису відповіді не зупиняє."""
+    command: CommandObject | None = data.get("command")
+    if command and command.command == "start" and message.from_user:
+        args = command.args or ""
+        source = "infobook" if args.startswith(PREFIX) else None
+        if args == "mcp_login":
+            source = args
+        try:
+            await data["api_client"].started(message.from_user.id, source)
+        except httpx.HTTPError as exc:
+            logger.warning("Старт не записано: %r", exc)
+    return await handler(message, data)
 
 
 kb = ReplyKeyboardMarkup(

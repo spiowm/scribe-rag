@@ -26,6 +26,13 @@ class ApiClient:
             headers={"X-Internal-Token": settings.INTERNAL_API_TOKEN},
         )
 
+    async def started(self, telegram_id: int, source: str | None) -> None:
+        """Записує натискання Start, навіть якщо номера людина не дасть."""
+        response = await self._client.post(
+            "/auth/start", json={"telegram_id": telegram_id, "source": source}
+        )
+        response.raise_for_status()
+
     async def link(
         self, telegram_id: int, telegram_username: str, phone: str
     ) -> UserResponse | None:
