@@ -67,6 +67,10 @@ async def get_user(request: Request, db: AsyncSession = Depends(get_db)) -> User
     user = await users.get_user_by_telegram_id(db, telegram_id)
     if user is None:
         raise HTTPException(403, "not_linked")
+    # Нік у Telegram змінюють, тож бот шле актуальний разом із питанням.
+    username = body.get("telegram_username")
+    if username is not None:
+        await users.refresh_username(db, user, username)
     return user
 
 

@@ -86,6 +86,16 @@ def telegram_nick(text: str) -> str | None:
     return (m.group(1) or m.group(2)) if m else None
 
 
+def same_nick(one: str | None, other: str | None) -> bool:
+    """Чи це один нік: без огляду на регістр, «@» і `t.me/`."""
+
+    def key(nick: str | None) -> str:
+        nick = (nick or "").strip()
+        return (telegram_nick(nick) or nick).lower()
+
+    return key(one) == key(other)
+
+
 def vp_short(text: str) -> str:
     """«Vice president for IT», «VP for IT» → «VP4IT»."""
     for code, pattern in VP_PATTERNS.items():
@@ -122,6 +132,18 @@ class MongoConnector:
         стер би імпорт, а перебрати кілька сотень імен — мілісекунди."""
         names = self._members.find({}, {"_id": 0, "first_name": 1, "last_name": 1})
         return await anext((m async for m in names if card_key(m) == key), None)
+
+    async def find_members_by_phones(self, phones: list[str]) -> list[dict]:
+        return await self._members.find(
+            {"phone_number": {"$in": phones}},
+            {
+                "_id": 0,
+                "first_name": 1,
+                "last_name": 1,
+                "phone_number": 1,
+                "telegram_username": 1,
+            },
+        ).to_list(None)
 
     async def search_members(self, name: str, limit: int = 5) -> list[dict]:
         """Шукає членів за фрагментом імені або за ніком Telegram.

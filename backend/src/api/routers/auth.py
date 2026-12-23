@@ -23,6 +23,7 @@ async def link(
 ):
     existing_user = await users.get_user_by_telegram_id(db, body.telegram_id)
     if existing_user:
+        await users.refresh_username(db, existing_user, body.telegram_username or "")
         return existing_user
 
     normalized_phone = "0" + re.sub(r"\D", "", body.phone)[-9:]

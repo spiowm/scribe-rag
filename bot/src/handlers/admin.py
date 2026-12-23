@@ -20,6 +20,8 @@ SOURCES = {"notion": "Notion", "gdrive": "Drive"}
 MARKS = {1: "👍", -1: "👎"}
 # Скільки символів питання й відповіді лізе в рядок зведення.
 QUESTION_HEAD, ANSWER_HEAD = 70, 90
+# Скільки людей із застарілим ніком показати: решта не влізла б у повідомлення.
+STALE_NICKS = 15
 # Скільки символів журналу викликів і одного аргумента в ньому.
 CALLS_HEAD, ARG_HEAD = 160, 40
 # Значок і головний аргумент інструмента. Аргумент — за назвою, а не першим:
@@ -87,6 +89,10 @@ def render_run(run: dict | None) -> str:
     return f"\n<code>{html.escape(line)}</code> — {tail}"
 
 
+def _nick(nick: str) -> str:
+    return f"@{html.escape(nick)}" if nick else "без ніка"
+
+
 def render(data: dict) -> str:
     """Малює зведення. Бекенд віддає лише цифри, вигляд — тут."""
     median = data.get("median_secs")
@@ -116,6 +122,15 @@ def render(data: dict) -> str:
         rank = row.get("median_rank")
         place = f", місце ~{rank:.0f}" if rank is not None else ""
         lines.append(f"{mark} {query} — {row['times']}{place}")
+    stale = data.get("stale_nicks") or []
+    if stale:
+        lines += ["", "<b>Нік в інфобуці застарів</b>"]
+        lines += [
+            f"{html.escape(row['name'])}: {_nick(row['infobook'])} → {_nick(row['telegram'])}"
+            for row in stale[:STALE_NICKS]
+        ]
+        if len(stale) > STALE_NICKS:
+            lines.append(f"…і ще {len(stale) - STALE_NICKS}")
     if data["rated"]:
         lines += ["", "<b>Останні оцінки</b>"]
     for row in data["rated"]:

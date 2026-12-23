@@ -131,6 +131,7 @@ async def ask(
             async for event in api_client.chat_stream(
                 message=text,
                 telegram_id=message.from_user.id,
+                telegram_username=message.from_user.username or "",
                 bot_id=bot.id,
                 source=source,
             ):
