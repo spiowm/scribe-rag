@@ -211,7 +211,14 @@ class AgyProcess:
             }
             self.last_usage = {k: usage.get(k, 0) for k in keys}
             if (text := stale_answer(result, self.last_structured)) is not None:
-                result["structured_output"] = {"action": "answer", "answer": text}
+                # Текстом буває і сам крок у ```json: без розбору він пішов би
+                # людині сирим JSON, а нові виклики загубились би.
+                step = _as_json(text)
+                result["structured_output"] = (
+                    step
+                    if isinstance(step, dict) and "action" in step
+                    else {"action": "answer", "answer": text}
+                )
                 result["stale_structured"] = True
             else:
                 self.last_structured = result.get("structured_output")
