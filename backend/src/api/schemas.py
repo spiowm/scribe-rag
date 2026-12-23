@@ -55,6 +55,7 @@ class UserResponse(BaseModel):
     telegram_username: str
     first_name: str
     last_name: str
+    is_new: bool = False  # доступ відкрито цим самим запитом, без номера
     model_config = ConfigDict(from_attributes=True)
 
 

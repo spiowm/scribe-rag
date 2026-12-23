@@ -247,3 +247,16 @@ def test_answer_comes_even_if_start_stays(monkeypatch):
     backend = Backend(linked=True)
     _, answer = talk(monkeypatch, backend, message(text=CARD), can_delete=False)
     assert answer.rich_message.markdown == "Досьє"
+
+
+def test_recognised_member_is_greeted_without_phone(monkeypatch):
+    class Fresh(Backend):
+        def __call__(self, request):
+            response = super().__call__(request)
+            if request.url.path == "/auth/me":
+                return httpx.Response(200, json=response.json() | {"is_new": True})
+            return response
+
+    (greeting,) = talk(monkeypatch, Fresh(linked=True), message(text="/start"))
+    assert greeting.text.startswith("Привіт, Тест! Знаю тебе з інфобуку")
+    assert "номер" not in greeting.text

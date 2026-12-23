@@ -1,5 +1,6 @@
 import json
 import logging
+from contextvars import ContextVar
 
 import httpx
 
@@ -16,6 +17,16 @@ from src.schemas import (
 
 logger = logging.getLogger(__name__)
 
+# Нік того, чий апдейт зараз обробляється: за ним бекенд упізнає нову людину,
+# з якої б команди вона не почала. Ставить `Sender`, None — ніхто конкретний.
+SENDER_NICK: ContextVar[str | None] = ContextVar("sender_nick", default=None)
+
+
+async def _add_nick(request: httpx.Request) -> None:
+    nick = SENDER_NICK.get()
+    if nick is not None:
+        request.headers["X-Telegram-Username"] = nick
+
 
 class ApiClient:
     def __init__(self, base_url: str, timeout: float = 180.0):
@@ -24,6 +35,7 @@ class ApiClient:
             base_url=base_url,
             timeout=httpx.Timeout(10.0, read=timeout),
             headers={"X-Internal-Token": settings.INTERNAL_API_TOKEN},
+            event_hooks={"request": [_add_nick]},
         )
 
     async def started(self, telegram_id: int, source: str | None) -> None:
@@ -51,7 +63,7 @@ class ApiClient:
     async def me(
         self, telegram_id: int, telegram_username: str
     ) -> UserResponse | None:
-        """None — людина ще не підтвердила номер. Нік бекенд запам'ятовує."""
+        """None — бекенд не впізнав людину, потрібен номер. Нік він запам'ятовує."""
         response = await self._client.post(
             "/auth/me",
             json={"telegram_id": telegram_id, "telegram_username": telegram_username},
@@ -61,11 +73,15 @@ class ApiClient:
         response.raise_for_status()
         return UserResponse.model_validate(response.json())
 
-    async def new_session(self, telegram_id: int) -> None:
+    async def new_session(self, telegram_id: int) -> bool:
+        """False — номер не підтверджено."""
         response = await self._client.post(
             "/chat/session/new", json={"telegram_id": telegram_id}
         )
+        if response.status_code == 403:
+            return False
         response.raise_for_status()
+        return True
 
     async def rate(self, telegram_id: int, message_id: int, value: int) -> bool:
         """Вертає False, якщо бекенд не знайшов такої відповіді в цього юзера."""

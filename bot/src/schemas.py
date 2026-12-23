@@ -43,3 +43,4 @@ class UserResponse(BaseModel):
     telegram_username: str
     first_name: str
     last_name: str
+    is_new: bool = False

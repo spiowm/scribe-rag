@@ -86,14 +86,14 @@ def telegram_nick(text: str) -> str | None:
     return (m.group(1) or m.group(2)) if m else None
 
 
+def nick_key(nick: str | None) -> str:
+    """Нік для порівняння: без огляду на регістр, «@» і `t.me/`."""
+    nick = (nick or "").strip()
+    return (telegram_nick(nick) or nick).lower()
+
+
 def same_nick(one: str | None, other: str | None) -> bool:
-    """Чи це один нік: без огляду на регістр, «@» і `t.me/`."""
-
-    def key(nick: str | None) -> str:
-        nick = (nick or "").strip()
-        return (telegram_nick(nick) or nick).lower()
-
-    return key(one) == key(other)
+    return nick_key(one) == nick_key(other)
 
 
 def vp_short(text: str) -> str:
@@ -120,12 +120,42 @@ class MongoConnector:
     def __init__(self, uri: str, db_name: str, collection_name: str):
         self._client = AsyncMongoClient(uri)
         self._members = self._client[db_name][collection_name]
+        # Журнал інфобук-бота: хто з яким ніком ним користувався
+        self._infobook_log = self._client[db_name]["search_logs"]
 
     async def ping(self) -> int:
         return await self._members.count_documents({})
 
     async def find_member_by_phone(self, phone: str) -> dict | None:
         return await self._members.find_one({"phone_number": phone})
+
+    async def recognise(
+        self, telegram_id: int, username: str
+    ) -> tuple[dict, str] | None:
+        """Член довідника за акаунтом Telegram і чим упізнано: `infobook_id` чи
+        `nick`. None — не впізнано або ознаки вказують на різних людей.
+
+        Id надійніший за нік: ним уже користувались в інфобук-боті під ніком із
+        довідника, тож людина впізнається і після зміни ніка.
+        """
+        used = await self._infobook_log.distinct("username", {"user_id": telegram_id})
+        past = {nick_key(nick) for nick in used} - {""}
+        current = nick_key(username)
+        fields = ("first_name", "last_name", "phone_number", "telegram_username")
+        named = self._members.find(
+            {"telegram_username": {"$nin": [None, ""]}}, dict.fromkeys(fields, 1)
+        )
+        by_id, by_nick = [], []
+        async for member in named:
+            nick = nick_key(member["telegram_username"])
+            if nick in past:
+                by_id.append(member)
+            if nick and nick == current:
+                by_nick.append(member)
+        found = {member["_id"]: member for member in by_id + by_nick}
+        if len(found) != 1:
+            return None
+        return next(iter(found.values())), "infobook_id" if by_id else "nick"
 
     async def find_member_by_card(self, key: str) -> dict | None:
         """Людина з картки інфобук-бота. Ключ у базі не зберігається, бо його

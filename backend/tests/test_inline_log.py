@@ -44,6 +44,7 @@ def test_chosen_endpoint_records_in_background(monkeypatch):
     monkeypatch.setattr("src.repository.inline_log.record_choice", record)
     app = FastAPI()
     app.dependency_overrides[get_db] = lambda: None
+    app.state.mongo = SimpleNamespace(recognise=AsyncMock(return_value=None))
     app.include_router(inline.router, dependencies=[Depends(internal_only)])
     headers = {"X-Internal-Token": "test-token"}
     body = {"telegram_id": 123, "kind": "sticker", "query": "го", "result_id": "x"}

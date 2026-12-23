@@ -67,9 +67,17 @@ Inline mode also finds documents without the model: `@bot ?query` in any chat li
 
 The backend records every inline result page in `inline_searches`: who searched, sticker or document mode, the query, the chat type and the results in order. Telegram sends a query on almost every keystroke, so a row is a typing state rather than a finished question. With inline feedback on (`/setinlinefeedback` in BotFather, set to 100%), the bot also reports what the person posted; the backend stores it in `inline_choices` with its position in the results. Telegram does not tell the bot which chat a result went to, only its type. Each private reply also keeps the reaction it got (sticker `file_unique_id` or meme ID) under `media` in `messages.run`. `/admin` shows how many people used inline search, how many results they sent, and the queries most often followed by a choice. [Inline log](../backend/src/repository/inline_log.py)
 
+## Member access
+
+On the first request from an unknown Telegram account, the backend looks for its owner in the member directory. It accepts an account that has used the infobook bot under a nickname from the directory (`search_logs` in MongoDB), or one whose current nickname is there. The person gets access at once, with the drives of that directory record. `users.linked_via` keeps the reason: `infobook_id`, `nick` or `phone`.
+
+The bot still asks for a phone number when nothing matches, when the signs point to different people, or when the member is already linked from another account. A nickname can pass to a stranger after its owner drops it, so keep nicknames in the directory current; `/admin` lists the outdated ones.
+
+To revoke access, fix the nickname in the directory and delete the row from `users`; this also deletes that account's chats. The next message is checked again. [Recognition](../backend/src/repository/users.py)
+
 ## Links from the infobook bot
 
-A person's card in the infobook bot links to `https://t.me/<bot>?start=ib_<key>`. The key is a hash of the name from the member directory (`card_key` in [`mongo.py`](../backend/src/connectors/mongo.py)), because the directory import recreates MongoDB ids every night. Both bots compute it, so change the formula in both at once. A linked member sees the question about that person and gets the answer. Anyone else is asked for a phone number first, and the question is asked right after confirmation. The pending question lives in the bot's memory: after a restart the person has to tap the card again.
+A person's card in the infobook bot links to `https://t.me/<bot>?start=ib_<key>`. The key is a hash of the name from the member directory (`card_key` in [`mongo.py`](../backend/src/connectors/mongo.py)), because the directory import recreates MongoDB ids every night. Both bots compute it, so change the formula in both at once. A recognised member sees the question about that person and gets the answer. Anyone else is asked for a phone number first, and the question is asked right after confirmation. The pending question lives in the bot's memory: after a restart the person has to tap the card again.
 
 Every Start press is stored in `bot_starts` with its origin (`infobook`, `mcp_login` or none), including people who never share a phone number. `/admin` shows how many people pressed Start in the last seven days, how many of them are still not linked, and how many times a card was opened. A bot can write only to people who have started it, so this table also shows who a broadcast can reach.
 

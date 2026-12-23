@@ -59,7 +59,7 @@ async def link(
 
 @router.post("/me", response_model=UserResponse)
 async def me(user: User = Depends(get_user)):
-    """Чи прив'язаний цей telegram_id. Неприв'язаному get_user віддає 403."""
+    """Чи має цей telegram_id доступ. Кого немає в довіднику — get_user дає 403."""
     return user
 
 

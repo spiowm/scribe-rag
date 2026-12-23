@@ -58,8 +58,13 @@ def test_request_refreshes_nick(monkeypatch, sent, stored, commits):
 
     with TestClient(app) as client:
         response = client.post("/probe", json={"telegram_id": 7, **sent})
-    assert response.json() == stored
-    assert db.commit.await_count == commits
+        assert response.json() == stored
+        assert db.commit.await_count == commits
+        # Нік у заголовку діє так само: ним бот супроводжує кожну команду
+        response = client.post(
+            "/probe", json={"telegram_id": 7}, headers={"X-Telegram-Username": "header"}
+        )
+        assert response.json() == "header"
 
 
 def find(monkeypatch, name: str, found: list[dict], user) -> dict:

@@ -119,6 +119,7 @@ def test_inline_search_requires_linked_user_and_internal_token(catalog, monkeypa
     monkeypatch.setattr("src.repository.inline_log.record_search", record)
     app = FastAPI()
     app.dependency_overrides[get_db] = lambda: None
+    app.state.mongo = SimpleNamespace(recognise=AsyncMock(return_value=None))
     app.include_router(stickers.router, dependencies=[Depends(internal_only)])
     app.state.stickers = StickerIndex.load(path, MODEL, "demo_bot")
     embed = AsyncMock(return_value=vectors[4].tolist())
