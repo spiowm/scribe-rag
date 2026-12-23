@@ -15,6 +15,7 @@ from src.handlers import (
     admin,
     chat,
     commands,
+    digest,
     documents,
     drives,
     inline_choice,
@@ -37,6 +38,7 @@ dp.include_router(rating.router)
 dp.include_router(admin.router)
 dp.include_router(access.router)
 dp.include_router(drives.router)
+dp.include_router(digest.router)
 # documents перед stickers: його фільтр за префіксом «?», стікери ловлять решту.
 dp.include_router(documents.router)
 dp.include_router(stickers.router)
@@ -63,6 +65,7 @@ async def on_startup(dispatcher: Dispatcher, bot: Bot) -> None:
         BotCommand(command="start", description="Старт"),
         BotCommand(command="new", description="Нова розмова"),
         BotCommand(command="drives", description="Де шукати"),
+        BotCommand(command="digest", description="Мій тиждень у BEST"),
         BotCommand(command="stickers", description="Стікери у відповідях: вимк/увімк"),
         BotCommand(command="mcp_login", description="Код входу для MCP"),
         BotCommand(command="help", description="Що я вмію"),
@@ -83,9 +86,13 @@ async def on_startup(dispatcher: Dispatcher, bot: Bot) -> None:
             ],
             scope=BotCommandScopeChat(chat_id=settings.ADMIN_TELEGRAM_ID),
         )
+    dispatcher["digest_task"] = asyncio.create_task(
+        digest.loop(bot, dispatcher["api_client"])
+    )
 
 
 async def on_shutdown(dispatcher: Dispatcher) -> None:
+    dispatcher["digest_task"].cancel()
     await dispatcher["api_client"].close()
 
 

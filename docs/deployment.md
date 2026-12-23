@@ -81,6 +81,12 @@ where m.run->>'source' = 'infobook'
 group by 1 order by 1;
 ```
 
+## Weekly digest
+
+`/digest` shows a member their last seven days: new mailing-list threads, marked when the first letter names the member, mentions of the member in new documents, and new documents grouped by drive. Drives that match a current position come first. A button under the report subscribes the member to receive it every Monday at 10:00 Kyiv time. The subscription is off by default, and only the member can turn it on; it turns off when the member blocks the bot. The backend decides who is due and the bot sends, so a bot that was down for more than 12 hours after the scheduled time skips that week.
+
+The digest does not use the model. It reads PostgreSQL with the same drive permissions and `/drives` choices as search. Spreadsheets and documents that name more than 15 active members count as lists, not as mentions. Only documents first stored after the `documents.created_at` column was added count as new, so the drive section fills up over the first week. [Digest](../backend/src/digest.py)
+
 ## Mailing-list archive
 
 `search_mail` searches the archive of the Google Group named in `MAIL_GROUP` (default `best-lviv`). Only the first message of each thread is embedded, into the Qdrant collection `QDRANT_MAIL_COLLECTION` (default `mail`). Replies stay in the `mail_messages` table, and `get_document` returns the whole thread. Attachments are not imported: results list their names and link to the message in Google Groups. Without a query, `search_mail` lists the newest threads of a period straight from PostgreSQL. Results come ten letters per `page`; with names in `terms`, `total` counts the letters that contain them. [Mail import](../backend/src/ingestion/mail.py)

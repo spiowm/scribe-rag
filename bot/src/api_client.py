@@ -141,6 +141,32 @@ class ApiClient:
         response.raise_for_status()
         return response.json()["question"]
 
+    async def digest(self, telegram_id: int) -> dict | None:
+        """Тижневий звіт (`report`) і чи ввімкнена розсилка (`enabled`). None —
+        номер не підтверджено."""
+        response = await self._client.post(
+            "/digest/", json={"telegram_id": telegram_id}
+        )
+        if response.status_code == 403:
+            return None
+        response.raise_for_status()
+        return response.json()
+
+    async def set_digest(self, telegram_id: int, enabled: bool) -> bool | None:
+        response = await self._client.post(
+            "/digest/set", json={"telegram_id": telegram_id, "enabled": enabled}
+        )
+        if response.status_code == 403:
+            return None
+        response.raise_for_status()
+        return response.json()["enabled"]
+
+    async def next_digest(self) -> dict:
+        """Кому зараз надіслати звіт за розкладом; `telegram_id` None — нікому."""
+        response = await self._client.post("/digest/next")
+        response.raise_for_status()
+        return response.json()
+
     async def chat_stream(
         self,
         message: str,

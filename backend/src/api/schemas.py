@@ -63,6 +63,11 @@ class AutosyncRequest(BaseModel):
     hours: int = Field(ge=0, le=24 * 30)  # 0 — вимкнути
 
 
+class DigestRequest(BaseModel):
+    telegram_id: int
+    enabled: bool
+
+
 class GroupImportRequest(BaseModel):
     telegram_id: int
     content: str  # CSV-експорт учасників Google-групи

@@ -405,6 +405,11 @@ class MongoConnector:
             ]
         return result
 
+    async def directory(self) -> list[dict]:
+        """Імена всіх членів: звіт відрізняє за ними однофамільців і списки."""
+        fields = {"_id": 0, "first_name": 1, "last_name": 1, "state": 1}
+        return await self._members.find({}, fields).to_list(None)
+
     async def emails(self) -> set[str]:
         """Усі пошти довідника, нормалізовані так само, як у доступах."""
         docs = await self._members.find({}, {"email": 1}).to_list(None)

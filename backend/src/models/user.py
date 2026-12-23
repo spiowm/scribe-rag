@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, String, func, true
+from sqlalchemy import BigInteger, DateTime, String, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
@@ -18,3 +18,6 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     # Стікер чи мем перед відповіддю; людина вимикає його командою /stickers.
     stickers_enabled: Mapped[bool] = mapped_column(server_default=true())
+    # Щотижневий особистий звіт; вмикає лише сама людина в /digest.
+    digest_enabled: Mapped[bool] = mapped_column(server_default=false())
+    digest_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

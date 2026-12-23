@@ -11,6 +11,7 @@ from src.api.routers import (
     admin,
     auth,
     chat,
+    digest,
     documents,
     drives,
     inline,
@@ -178,6 +179,7 @@ app.include_router(chat.router, dependencies=internal)
 app.include_router(auth.router, dependencies=internal)
 app.include_router(admin.router, dependencies=internal)
 app.include_router(drives.router, dependencies=internal)
+app.include_router(digest.router, dependencies=internal)
 app.include_router(stickers.router, dependencies=internal)
 app.include_router(documents.router, dependencies=internal)
 app.include_router(inline.router, dependencies=internal)

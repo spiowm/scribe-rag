@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Text, func
+from sqlalchemy import DateTime, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
@@ -26,3 +26,8 @@ class Document(Base):
     # аркушів Drive рахує `pipeline.index` з самого тексту.
     summary: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Коли документ уперше потрапив у базу, для тижневого звіту. NULL — раніше,
+    # ніж з'явилась колонка.
+    created_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
