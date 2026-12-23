@@ -16,6 +16,21 @@ class AgyError(Exception):
     """Будь-який збій agy: не стартував, упав, тайм-аут, помилка у відповіді."""
 
 
+def agy_env(home: str) -> dict:
+    """Оточення agy: лише потрібне, секрети бекенда туди не передаються."""
+    env = {
+        "HOME": home,
+        "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+        "LANG": "C.UTF-8",
+        "TZ": "Europe/Kyiv",
+        "AGY_CLI_DISABLE_AUTO_UPDATE": "1",
+    }
+    for key in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
+        if os.environ.get(key):
+            env[key] = os.environ[key]
+    return env
+
+
 def write_settings(home: Path) -> Path:
     """Дописує в settings.json agy заборони інструментів і вимкнену телеметрію.
 
@@ -100,19 +115,6 @@ class AgyProcess:
         self.resumed: bool = False  # чи відкрилась саме та розмова, що просили
         self.started_at: float = 0.0
 
-    def _env(self) -> dict:
-        env = {
-            "HOME": self.home,
-            "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
-            "LANG": "C.UTF-8",
-            "TZ": "Europe/Kyiv",
-            "AGY_CLI_DISABLE_AUTO_UPDATE": "1",
-        }
-        for key in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
-            if os.environ.get(key):
-                env[key] = os.environ[key]
-        return env
-
     async def _read_event(self, timeout: float) -> dict:
         """Читає з виходу agy наступу подію -- один рядок JSON"""
         proc = self.proc
@@ -155,7 +157,7 @@ class AgyProcess:
             self.proc = await asyncio.create_subprocess_exec(
                 *args,
                 cwd=self.workdir,
-                env=self._env(),
+                env=agy_env(self.home),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,

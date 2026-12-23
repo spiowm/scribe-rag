@@ -9,7 +9,7 @@ from src.api.dependencies import get_admin, get_db, get_gdrive_connector, get_mo
 from src.api.schemas import AutosyncRequest, GroupImportRequest
 from src.connectors.gdrive import GDriveConnector
 from src.connectors.mongo import MongoConnector
-from src.generation import models_check
+from src.generation import agy_quota, models_check
 from src.ingestion import autosync, mail_sync
 from src.models.user import User
 from src.repository import access, stats, users
@@ -37,6 +37,7 @@ async def read_stats(
         **await stats.overview(db),
         "problems": {**models_check.PROBLEMS, **mail},
         "stale_nicks": stale_nicks,
+        "agy_quota": await agy_quota.read_quota(),
     }
 
 

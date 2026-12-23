@@ -150,7 +150,7 @@ The entrypoint generates a keyring password and stores it in the volume when `KE
 
 On startup the backend also writes `.gemini/antigravity-cli/settings.json` in the agy home. It adds deny rules for shell commands, file access and URL tools and sets `telemetryEnabled` to false, keeping any other keys. agy 1.2.10 has no rule for its built-in web search, so `search_web` stays available. The setting is not a substitute for the data-usage settings of the Antigravity account. [Settings writer](../backend/src/generation/agy_process.py)
 
-If agy answers fail, check the backend logs for authentication errors and repeat sign-in if needed. The home volume preserves the keyring across container replacements. The reply footer shows the answering provider when a response succeeds.
+If agy answers fail, check the backend logs for authentication errors and repeat sign-in if needed. `/admin` shows how much of the five-hour and weekly agy quota is left, read with `agy -p /usage`, which makes no model call; if agy is signed out, that line shows the error instead. The quota belongs to the account, so other agy sessions of the same account count too. The home volume preserves the keyring across container replacements. The reply footer shows the answering provider when a response succeeds.
 
 ## Host development
 
