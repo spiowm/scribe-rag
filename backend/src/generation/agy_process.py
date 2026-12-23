@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 # Вбудовані інструменти agy, які боту не потрібні: shell, файли, читання й
@@ -31,8 +32,10 @@ def agy_env(home: str) -> dict:
     return env
 
 
-def write_settings(home: Path) -> Path:
+def write_settings(home: Path, allow: tuple[str, ...] = ()) -> Path:
     """Дописує в settings.json agy заборони інструментів і вимкнену телеметрію.
+
+    `allow` — дозволи без запитання: у headless неузгоджений виклик MCP відхиляється.
 
     `telemetryEnabled` agy 1.2.10 приймає, але й з ним викликає
     recordTrajectoryAnalytics; налаштування акаунта цей ключ не замінює.
@@ -49,13 +52,11 @@ def write_settings(home: Path) -> Path:
     permissions = current.get("permissions")
     if not isinstance(permissions, dict):
         permissions = {}
-    deny = permissions.get("deny")
-    deny = (
-        [rule for rule in deny if isinstance(rule, str)]
-        if isinstance(deny, list)
-        else []
-    )
-    permissions["deny"] = [*deny, *(rule for rule in DENY if rule not in deny)]
+    for key, rules in (("deny", DENY), ("allow", allow)):
+        kept = permissions.get(key)
+        kept = [r for r in kept if isinstance(r, str)] if isinstance(kept, list) else []
+        if kept or rules:
+            permissions[key] = [*kept, *(rule for rule in rules if rule not in kept)]
     current["permissions"] = permissions
     current["telemetryEnabled"] = False
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -99,8 +100,9 @@ class AgyProcess:
         home: str,
         workdir: str,
         model: str,
-        schema_path: str,
+        schema_path: str | None,
         turn_timeout: float,
+        agent: str | None = None,
     ):
         self.bin_path = bin_path
         self.home = home
@@ -108,6 +110,7 @@ class AgyProcess:
         self.model = model
         self.schema_path = schema_path
         self.turn_timeout = turn_timeout
+        self.agent = agent
         self.proc: asyncio.subprocess.Process | None = None
         self.conversation_id: str | None = None
         self.last_usage: dict = {}
@@ -147,9 +150,11 @@ class AgyProcess:
             "stream-json",
             "--model",
             self.model,
-            "--json-schema",
-            self.schema_path,
         ]
+        if self.schema_path:
+            args += ["--json-schema", self.schema_path]
+        if self.agent:
+            args += ["--agent", self.agent]
         if conversation_id:
             args += ["--conversation", conversation_id]
 
@@ -187,8 +192,13 @@ class AgyProcess:
         self.resumed = bool(conversation_id) and new_id == conversation_id
         return new_id
 
-    async def send(self, text: str) -> dict:
-        """Надсилає одне повідомлення й вертає повідомлення з відповіддю."""
+    async def send(
+        self, text: str, on_step: Callable[[str], None] | None = None
+    ) -> dict:
+        """Надсилає одне повідомлення й вертає повідомлення з відповіддю.
+
+        `on_step` отримує тип кожного кроку agy: `agent_response`, `tool`, …
+        """
         proc = self.proc
         if proc is None or proc.stdin is None:
             raise AgyError("agy is not running")
@@ -200,6 +210,8 @@ class AgyProcess:
 
         while True:
             event = await self._read_event(timeout=self.turn_timeout)
+            if on_step and event.get("event") == "step_update":
+                on_step(event["step_update"].get("step_type", ""))
             if event.get("event") != "result":
                 continue
             result = event["result"]
@@ -213,7 +225,14 @@ class AgyProcess:
             }
             self.last_usage = {k: usage.get(k, 0) for k in keys}
             if (text := stale_answer(result, self.last_structured)) is not None:
-                result["structured_output"] = {"action": "answer", "answer": text}
+                # Текстом буває і сам крок у ```json: без розбору він пішов би
+                # людині сирим JSON, а нові виклики загубились би.
+                step = _as_json(text)
+                result["structured_output"] = (
+                    step
+                    if isinstance(step, dict) and "action" in step
+                    else {"action": "answer", "answer": text}
+                )
                 result["stale_structured"] = True
             else:
                 self.last_structured = result.get("structured_output")

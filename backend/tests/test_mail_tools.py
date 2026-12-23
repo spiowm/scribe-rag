@@ -7,9 +7,9 @@ from types import SimpleNamespace
 import pytest
 
 from src.generation import agy_protocol, tools
+from src.generation.render import mail_as_text
 from src.ingestion import mail
 from src.ingestion.chunker import Chunker
-from src.public.mcp_server import mail_as_text
 from src.vectorstore.mail import Letter
 
 THREAD = "1771234567890"
@@ -120,11 +120,11 @@ def test_search_mail_without_query_lists_the_period(monkeypatch, session):
     (item,) = result["results"]
     assert "attachments" not in item
     assert len(item["text"]) == tools.MAIL_PREVIEW + 1 and item["text"].endswith("…")
-    text = mail_as_text(result)
+    text = mail_as_text(result, 10)
     assert text.startswith("Усього листів: 37, показано 11–11.")
     assert '<letter index="11"' in text
     assert f'source_id="mail:{THREAD}"' in text and 'replies="0"' in text
-    assert mail_as_text({"total": 0, "results": []}) == ""
+    assert mail_as_text({"total": 0, "results": []}, 10) == ""
 
 
 def test_search_mail_bad_date_is_reported_not_raised():

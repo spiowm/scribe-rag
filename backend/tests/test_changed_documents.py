@@ -10,7 +10,7 @@ from sqlalchemy.dialects import postgresql
 
 from src.generation import tools
 from src.ingestion.schemas import GENERAL, ChunkPayload, SearchHit
-from src.public.mcp_server import changed_as_text, search_as_text
+from src.generation.render import changed_as_text, search_as_text
 from src.repository import documents
 from src.vectorstore.qdrant import QdrantRepository
 
