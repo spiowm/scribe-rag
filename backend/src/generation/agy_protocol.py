@@ -89,6 +89,13 @@ def build_schema(tools: list[types.Tool]) -> dict:
     }
 
 
+def conversation(history: list[tuple[str, str]], message: str) -> str:
+    """Розмова текстом: пам'ять бота живе в Postgres, а не в agy."""
+    who = {"user": "користувач", "assistant": "ти"}
+    lines = [f"[{who.get(role, role)}] {text}" for role, text in history]
+    return "\n\n".join([*lines, f"[користувач] {message}"])
+
+
 def first_message(
     system_instruction: str,
     tools_doc: str,
@@ -96,9 +103,6 @@ def first_message(
     message: str,
 ) -> str:
     """Перше повідомлення розмови: усе, що модель має знати, одним текстом."""
-    who = {"user": "користувач", "assistant": "ти"}
-    lines = [f"[{who.get(role, role)}] {text}" for role, text in history]
-    lines.append(f"[користувач] {message}")
     return (
         NOTE
         + "=== Системні інструкції бота ===\n"
@@ -107,7 +111,7 @@ def first_message(
         + tools_doc
         + PROTOCOL
         + "\n\n=== Розмова ===\n"
-        + "\n\n".join(lines)
+        + conversation(history, message)
         + RULE_TOOLS
     )
 

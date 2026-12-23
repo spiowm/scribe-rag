@@ -13,7 +13,7 @@ from src.generation.prompts import (
     drive_context,
     user_context,
 )
-from src.generation.render import result_text
+from src.generation.render import mcp_tools, result_text
 from src.generation.tools import TOOLS, Limits
 from src.ingestion.schemas import GENERAL
 from src.models.mcp_call import McpCall
@@ -31,28 +31,8 @@ LIMITS = Limits(search=8, document_part=30_000, mail_chunks=10)
 
 
 async def list_tools(_ctx, _params) -> types.ListToolsResult:
-    tools = []
-    for name, spec in TOOLS.items():
-        for decl in spec.declaration.function_declarations or []:
-            schema = (
-                decl.parameters.json_schema.model_dump(mode="json", exclude_none=True)
-                if decl.parameters
-                else {"type": "object"}
-            )
-            tools.append(
-                types.Tool(
-                    name=name,
-                    title=spec.label,
-                    description=(decl.description or "")
-                    + (MCP_SEARCH_RULES if name == "search_knowledge_base" else ""),
-                    input_schema=schema,
-                    # Інструменти лише читають. Gemini без цієї позначки
-                    # просить підтвердження на кожен виклик.
-                    annotations=types.ToolAnnotations(read_only_hint=True),
-                )
-            )
-    tools.append(WHO_AM_I)
-    return types.ListToolsResult(tools=tools)
+    tools = mcp_tools({"search_knowledge_base": MCP_SEARCH_RULES})
+    return types.ListToolsResult(tools=[*tools, WHO_AM_I])
 
 
 # Лише для MCP (M8): бот кладе картку співрозмовника в системний промпт, а

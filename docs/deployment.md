@@ -152,3 +152,7 @@ uv run --env-file ../.env python -m src.main
 ```
 
 For host-side agy, install the CLI and sign in with the same home directory that the backend uses for the subprocess. See `AGY_HOME` in [backend settings](../backend/src/config.py) and subprocess environment setup in [agy process](../backend/src/generation/agy_process.py).
+
+### Let agy run the tool loop (experimental)
+
+By default the backend runs the loop and asks agy for one step at a time. With `AGY_MCP_URL` set, agy runs the loop itself and calls the bot's tools over an internal MCP endpoint at `/agent/mcp`. The URL must point back to the same backend process through `127.0.0.1`, for example `http://127.0.0.1:8000/agent/mcp`. Every reply gets its own random token, which carries the asker's drive access and stops working when the reply ends. Leave the variable empty to turn the mode off. See [agent MCP](../backend/src/generation/agent_mcp.py).

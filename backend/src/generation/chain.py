@@ -13,7 +13,7 @@ from google.genai import types
 
 from src.config import settings
 from src.connectors.mongo import MongoConnector
-from src.generation import agy_protocol, models_check, tools
+from src.generation import agent_mcp, agy_protocol, models_check, tools
 from src.generation.agy_process import AgyError, AgyProcess, write_settings
 from src.generation.prompts import BOT_PROMPT, user_context
 from src.generation.render import result_text
@@ -115,6 +115,20 @@ def run_record(run: dict, seconds: float) -> dict:
     return record
 
 
+def _log_agy(run: dict, seconds: float) -> None:
+    tokens = run.get("tokens") or {}
+    logger.info(
+        "agy %s: %.1f с, кроків %d, інструменти [%s], токени вхід %d кеш %d вихід %d",
+        settings.AGY_MODEL,
+        seconds,
+        run.get("steps", 0),
+        ", ".join(run.get("tools") or []),
+        tokens.get("input", 0),
+        tokens.get("cache", 0),
+        tokens.get("output", 0),
+    )
+
+
 # Один процес agy тримає ~240 МБ, тож п'ять одночасних — це вже 1.4 ГБ.
 # Семафор не пришвидшує відповіді, а не дає піку з'їсти машину: зайві повідомлення чекають своєї черги.
 AGY_SEMAPHORE = asyncio.Semaphore(settings.AGY_MAX_PROCS)
@@ -178,7 +192,8 @@ class RagChain:
                 encoding="utf-8",
             )
             self.agy_schema_path = str(schema_file)
-            write_settings(Path(settings.AGY_HOME))
+            allow = agent_mcp.ALLOW if settings.AGY_MCP_URL else ()
+            write_settings(Path(settings.AGY_HOME), allow)
 
     def _system_instruction(self, member: dict | None = None, drives: str = "") -> str:
         """Системний промпт із поточною датою, профілем співрозмовника і його
@@ -200,7 +215,9 @@ class RagChain:
             "джерело в майбутньому часі."
         )
 
-    async def _dispatch(self, fc, scopes: list[str]) -> dict:
+    async def _dispatch(
+        self, fc, scopes: list[str], limits: tools.Limits = LIMITS
+    ) -> dict:
         args = dict(fc.args or {})
         run = current_run()
         run.setdefault("tools", []).append(fc.name)
@@ -248,7 +265,7 @@ class RagChain:
 
         started = time.monotonic()
         try:
-            result = await spec.run(self, args, LIMITS, scopes)
+            result = await spec.run(self, args, limits, scopes)
         except Exception as exc:
             entry["error"] = repr(exc)
             raise
@@ -333,18 +350,93 @@ class RagChain:
                 return final.answer
             finally:
                 await proc.close()
-                tokens = run.get("tokens") or {}
-                logger.info(
-                    "agy %s: %.1f с, кроків %d, інструменти [%s], "
-                    "токени вхід %d кеш %d вихід %d",
-                    settings.AGY_MODEL,
-                    time.monotonic() - started,
-                    run.get("steps", 0),
-                    ", ".join(run.get("tools") or []),
-                    tokens.get("input", 0),
-                    tokens.get("cache", 0),
-                    tokens.get("output", 0),
+                _log_agy(run, time.monotonic() - started)
+
+    async def _reply_via_mcp(
+        self,
+        message: str,
+        history: list[Message],
+        member: dict | None,
+        scopes: list[str],
+        drives: str = "",
+    ) -> str:
+        """Цикл веде сам agy, інструменти він кличе через `agent_mcp`."""
+        if reason := models_check.agy_missing():
+            raise AgyError(reason)
+        run = current_run()
+        run.pop("seen_calls", None)
+        run.pop("seen_chunks", None)
+        run["steps"] = 1
+        after_tool = False
+        found: dict[tuple[str, str], asyncio.Future[dict]] = {}
+
+        def on_step(kind: str) -> None:
+            # Крок — хід моделі: відповідь після інструментів відкриває новий.
+            nonlocal after_tool
+            if kind == "agent_response" and after_tool:
+                run["steps"] += 1
+            after_tool = kind == "tool" or (after_tool and kind != "agent_response")
+
+        async def call(name: str, args: dict) -> str:
+            # Виклик приходить HTTP-запитом, тобто в чужому контексті
+            LAST_RUN.set(run)
+            if run["steps"] > NUM_ITERATIONS:
+                # У headless немає ліміту ходів, тож межу тримає сервер
+                return "Ліміт пошуків вичерпано. Відповідай тим, що вже зібрано."
+            # У get_document `part` — аргумент самого інструмента
+            part = 1 if name == "get_document" else int(args.pop("part", None) or 1)
+            # Сторінки одного запиту приходять паралельно, а пошук — один
+            key = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+            if key not in found:
+                found[key] = asyncio.ensure_future(
+                    self._dispatch(
+                        types.FunctionCall(name=name, args=args),
+                        scopes,
+                        agent_mcp.LIMITS,
+                    )
                 )
+            try:
+                # shield: обірваний запит однієї сторінки не скасовує пошук іншим
+                result = await asyncio.shield(found[key])
+            except Exception:
+                found.pop(key, None)  # повтор має шукати наново
+                raise
+            pages = agent_mcp.pages(name, args, result)
+            if part > len(pages):
+                return f"Сторінки {part} немає, усього {len(pages)}."
+            tail = f"\n\n[сторінка {part} з {len(pages)}]" if len(pages) > 1 else ""
+            return pages[part - 1] + tail
+
+        system = self._system_instruction(member, drives)
+        started = time.monotonic()
+        async with AGY_SEMAPHORE:
+            with agent_mcp.session(system, call) as (agent, session):
+                proc = AgyProcess(
+                    bin_path=settings.AGY_BIN,
+                    home=settings.AGY_HOME,
+                    workdir=settings.AGY_WORKDIR,
+                    model=settings.AGY_MODEL,
+                    schema_path=None,
+                    turn_timeout=settings.AGY_TURN_TIMEOUT,
+                    agent=agent,
+                )
+                try:
+                    await proc.start()
+                    text = agy_protocol.conversation(
+                        [(m.role, m.content) for m in history], message
+                    )
+                    result = await proc.send(text, on_step)
+                    _add_tokens(run, result)
+                    if not session.connected:
+                        # Без інструментів відповідь була б вигадкою
+                        raise AgyError("agy не підключився до MCP бота")
+                    answer = (result.get("response") or "").strip()
+                    if not answer:
+                        raise AgyError("модель повернула порожню відповідь")
+                    return answer
+                finally:
+                    await proc.close()
+                    _log_agy(run, time.monotonic() - started)
 
     async def generate_reply(
         self,
@@ -370,9 +462,12 @@ class RagChain:
             for attempt in range(1, settings.AGY_ATTEMPTS + 1):
                 run["attempt"] = attempt
                 try:
-                    return await self._reply_via_agy(
-                        message, history, member, scopes, drives
+                    reply = (
+                        self._reply_via_mcp
+                        if settings.AGY_MCP_URL
+                        else self._reply_via_agy
                     )
+                    return await reply(message, history, member, scopes, drives)
                 except AgyError as exc:
                     run.setdefault("errors", []).append(
                         f"agy, спроба {attempt}: {str(exc)[:300]}"

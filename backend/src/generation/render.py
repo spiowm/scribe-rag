@@ -1,8 +1,34 @@
-"""Результати інструментів текстом для моделі: спільне для бота й MCP."""
+"""Інструменти та їхні результати для моделі: спільне для бота й MCP."""
 
 import json
 
-from src.generation.tools import Limits
+from mcp import types
+
+from src.generation.tools import TOOLS, Limits
+
+
+def mcp_tools(extra: dict[str, str] | None = None) -> list[types.Tool]:
+    """Реєстр інструментів у формі MCP; `extra` — дописати до опису за назвою."""
+    tools = []
+    for name, spec in TOOLS.items():
+        for decl in spec.declaration.function_declarations or []:
+            schema = (
+                decl.parameters.json_schema.model_dump(mode="json", exclude_none=True)
+                if decl.parameters
+                else {"type": "object"}
+            )
+            tools.append(
+                types.Tool(
+                    name=name,
+                    title=spec.label,
+                    description=(decl.description or "") + (extra or {}).get(name, ""),
+                    input_schema=schema,
+                    # Інструменти лише читають. Gemini без цієї позначки
+                    # просить підтвердження на кожен виклик.
+                    annotations=types.ToolAnnotations(read_only_hint=True),
+                )
+            )
+    return tools
 
 
 def _attrs(**values) -> str:
