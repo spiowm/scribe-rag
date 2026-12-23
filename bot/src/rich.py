@@ -3,9 +3,10 @@
 Markdown сам по собі зламатись не може: будь-який рядок розбирається. Телеграм
 відкидає повідомлення через HTML усередині нього — невідомий тег, `<tr>` без
 таблиці, незакритий тег, `<details>` посеред рядка чи приклеєний до пункту
-списку (`RICH_MESSAGE_CONTENT_REQUIRED`). Тому тут чиститься лише HTML, а
-решта тексту йде як є. Приклади допустимої розмітки та виправлення
-пошкодженого HTML перевіряються в `tests/test_rich.py`.
+списку (`RICH_MESSAGE_CONTENT_REQUIRED`). Тому тут чиститься HTML і
+екрануються дужки в назвах посилань, а решта тексту йде як є. Приклади
+допустимої розмітки та виправлення пошкодженого HTML перевіряються в
+`tests/test_rich.py`.
 """
 
 import html
@@ -39,12 +40,18 @@ ALLOWED = INLINE | BLOCK | VOID
 TAG = re.compile(r"<(/?)([a-zA-Z][\w-]*)(?=[\s/>])[^<>]*>")
 # Код не чіпається: `<details>` у зворотних лапках — це текст, а не тег.
 # Огороджений блок — до закривальної огорожі або до кінця; строковий код —
-# у межах одного абзацу.
+# у межах рядка: самотні лапки в назвах сусідніх пунктів («BTW`2025») не пара.
 CODE = re.compile(
     r"^[ \t]{0,3}(?P<fence>`{3,}|~{3,}).*?(?:^[ \t]{0,3}(?P=fence)[ \t]*$|\Z)"
-    r"|(?P<ticks>`+)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=ticks)(?!`)",
+    r"|(?P<ticks>`+)[^\n]+?(?<!`)(?P=ticks)(?!`)",
     re.MULTILINE | re.DOTALL,
 )
+
+# Кінець тексту посилання: `](https://…`.
+LABEL_END = re.compile(r"\]\(\s*<?(?:https?|tg|mailto):")
+# Пункт списку, що починається з дужки: `- [Назва…`.
+ITEM_LABEL = re.compile(r"[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[")
+BRACKET = re.compile(r"(?<!\\)(?:\\\\)*([\[\]])")
 
 
 def _outside_code(text: str):
@@ -112,6 +119,47 @@ def _broken_tags(text: str) -> set[int]:
     return broken
 
 
+def _escape_labels(text: str) -> str:
+    """Екранує дужки всередині назв посилань: `[\\[Звіт\\] Назва](url)`.
+
+    Третина відповідей посилається на файли з назвами на кшталт
+    `[Звіт][Борд] Назва.pdf`. Межі такого посилання залежать від того, як
+    парсер рахує вкладені дужки, а загублена дужка (`[Назва, [14](url)`)
+    лишає в посиланні самий хвіст назви. Екранована дужка — завжди текст.
+    """
+    code = [False] * len(text)
+    pos = 0
+    for part, is_code in _outside_code(text):
+        if is_code:
+            code[pos : pos + len(part)] = [True] * len(part)
+        pos += len(part)
+    brackets = [m.start(1) for m in BRACKET.finditer(text) if not code[m.start(1)]]
+
+    inner: set[int] = set()
+    for m in LABEL_END.finditer(text):
+        end = m.start()
+        if code[end]:
+            continue
+        line = text.rfind("\n", 0, end) + 1
+        before = [i for i in brackets if line <= i < end]
+        depth = 1
+        for start in reversed(before):
+            depth += 1 if text[start] == "]" else -1
+            if depth == 0:
+                break
+        else:
+            continue
+        # Дужка, з якої почався пункт, лишилась без пари — назва від неї.
+        if item := ITEM_LABEL.match(text, line, start):
+            head = [text[i] for i in before if item.end() - 1 <= i < start]
+            if head.count("[") > head.count("]"):
+                start = item.end() - 1
+        # Посилання чи картинка всередині назви — уже розмітка, не текст.
+        if "](" not in text[start:end]:
+            inner.update(i for i in before if i > start)
+    return "".join("\\" + c if i in inner else c for i, c in enumerate(text))
+
+
 def prepare(reply: str) -> str:
     """Markdown для `InputRichMessage(markdown=…)`, який Телеграм прийме.
 
@@ -119,6 +167,7 @@ def prepare(reply: str) -> str:
     `<details>` ставиться порожній рядок, а `</details>` переноситься на
     власний рядок: інакше блок опиняється всередині абзацу чи пункту.
     """
+    reply = _escape_labels(reply)
     broken = _broken_tags(reply)
     out = ""
     pos = 0
