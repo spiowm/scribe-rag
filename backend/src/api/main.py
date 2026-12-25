@@ -12,7 +12,6 @@ from src.api.routers import (
     auth,
     chat,
     digest,
-    documents,
     drives,
     inline,
     stickers,
@@ -182,7 +181,6 @@ app.include_router(admin.router, dependencies=internal)
 app.include_router(drives.router, dependencies=internal)
 app.include_router(digest.router, dependencies=internal)
 app.include_router(stickers.router, dependencies=internal)
-app.include_router(documents.router, dependencies=internal)
 app.include_router(inline.router, dependencies=internal)
 if settings.AGY_MCP_URL:
     # Без секрету бота: сюди ходить agy, і захищає випадковий токен запуску.

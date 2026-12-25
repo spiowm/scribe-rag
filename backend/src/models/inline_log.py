@@ -9,7 +9,7 @@ from src.models.user import User  # noqa: F401  — на неї посилаєт
 
 
 class InlineSearch(Base):
-    """Одна сторінка інлайн-видачі: `@бот запит` (стікери) чи `@бот ?запит` (документи).
+    """Одна сторінка інлайн-видачі стікерів: `@бот )запит`.
 
     Telegram надсилає запит майже на кожну надруковану літеру, тож рядок —
     це стан набору, а не завершене питання.
@@ -21,13 +21,13 @@ class InlineSearch(Base):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    kind: Mapped[str]  # sticker | document
+    kind: Mapped[str]  # sticker; у старих рядках ще document
     query: Mapped[str]
     page_offset: Mapped[int]
     # Тип чату, з якого шукали (sender, private, group, supergroup, channel).
     # Сам чат Telegram боту не повідомляє.
     chat_type: Mapped[str | None]
-    # У порядку видачі: file_unique_id стікерів або source_id документів.
+    # У порядку видачі: file_unique_id стікерів.
     results: Mapped[list[str]] = mapped_column(JSONB)
     ms: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
@@ -47,8 +47,7 @@ class InlineChoice(Base):
     )
     kind: Mapped[str]
     query: Mapped[str]
-    # file_unique_id стікера чи source_id документа; сирий id результату,
-    # якщо відповідної видачі в журналі не знайшлося.
+    # file_unique_id стікера
     result: Mapped[str]
     rank: Mapped[int | None]  # позиція у видачі, з 1
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
