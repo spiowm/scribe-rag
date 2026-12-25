@@ -39,7 +39,9 @@ TOOLS = {
 }
 
 
-async def alert(bot: Bot, message: types.Message, reason: str, question: str) -> None:
+async def alert(
+    bot: Bot, user: types.User | None, reason: str, question: str
+) -> None:
     """Каже власнику, що комусь не відповіли.
 
     AGY_FALLBACK_TO_API вимкнений, тож збій це не дорожча відповідь, а
@@ -48,7 +50,6 @@ async def alert(bot: Bot, message: types.Message, reason: str, question: str) ->
     """
     if settings.ADMIN_TELEGRAM_ID is None:
         return
-    user = message.from_user
     who = (
         f"@{user.username}"
         if user and user.username

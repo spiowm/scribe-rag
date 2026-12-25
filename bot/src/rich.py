@@ -151,6 +151,14 @@ def prepare(reply: str) -> str:
     return out
 
 
+def literal(text: str) -> str:
+    """Чужий текст усередині markdown як є: розділові знаки числовими
+    сутностями, тож жоден не стане розміткою."""
+    return "".join(
+        c if c.isalnum() or c.isspace() else f"&#{ord(c)};" for c in " ".join(text.split())
+    )
+
+
 def plain(reply: str) -> str:
     """Запасний `InputRichMessage(html=…)`: текст без тегів, усе екрановано.
 
