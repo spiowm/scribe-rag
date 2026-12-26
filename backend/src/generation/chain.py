@@ -276,9 +276,13 @@ class RagChain:
             result = await spec.run(self, args, limits, scopes)
         except Exception as exc:
             entry["error"] = repr(exc)
+            del seen[key]
             raise
         finally:
             entry["ms"] = round((time.monotonic() - started) * 1000)
+        if "error" in result:
+            # Той самий виклик після збою має право на ще одну спробу.
+            del seen[key]
         if repeated := _drop_seen_chunks(run, result):
             entry["repeated_chunks"] = repeated
         _note_result(entry, result)
@@ -404,6 +408,8 @@ class RagChain:
             except Exception:
                 found.pop(key, None)  # повтор має шукати наново
                 raise
+            if "error" in result:
+                found.pop(key, None)
             pages = agent_mcp.pages(name, args, result)
             if part > len(pages):
                 return f"Сторінки {part} немає, усього {len(pages)}."

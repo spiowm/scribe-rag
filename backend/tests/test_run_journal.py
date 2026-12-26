@@ -74,6 +74,21 @@ def test_failing_tool_is_journaled_and_still_raises(monkeypatch):
     assert "qdrant лежить" in entry["error"] and "ms" in entry
 
 
+def test_failed_call_can_be_repeated(monkeypatch):
+    """Після збою «результат уже вище» було б неправдою."""
+    replies = [{"error": "довідник не відповів"}, {"results": []}]
+
+    async def flaky(deps, args, limits, scopes):
+        return replies.pop(0)
+
+    fake(monkeypatch, "find_person", flaky)
+    rag = object.__new__(chain_mod.RagChain)
+    chain_mod.LAST_RUN.set({"steps": 1})
+    assert "error" in call(rag, "find_person", name="Мінчак")
+    assert call(rag, "find_person", name="Мінчак") == {"results": []}
+    assert "note" in call(rag, "find_person", name="Мінчак")
+
+
 def test_unknown_tool_is_journaled():
     rag = object.__new__(chain_mod.RagChain)
     chain_mod.LAST_RUN.set({"steps": 1})
