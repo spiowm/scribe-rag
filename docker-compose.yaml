@@ -75,6 +75,14 @@ services:
     ports:
       # На сервері 8000 зайнятий самим Coolify, тому номер теж змінною.
       - "${BIND_ADDR:-127.0.0.1}:${BACKEND_HOST_PORT:-8000}:8000"
+    healthcheck:
+      # Бот чекає на нього: повідомлення, прочитане до кінця міграцій, дістало б
+      # відповідь про збій, а непрочитане зберігає Telegram.
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 120s
     depends_on:
       postgres:
         condition: service_healthy
@@ -105,7 +113,7 @@ services:
       KEYRING_PW: unused
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
 
   mcp:
     # Той самий образ, що й backend, але запускає лише публічну частину:
