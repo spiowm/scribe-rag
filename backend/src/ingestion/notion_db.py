@@ -13,6 +13,7 @@
 import re
 from collections import Counter
 
+from src.connectors.notion import page_title, plain
 from src.ingestion import privacy
 from src.ingestion.schemas import GENERAL
 from src.text import LOOKALIKE
@@ -59,18 +60,6 @@ def series(name: str) -> str:
     # явний набір: `ʼ` (U+02BC) для Unicode теж літера, а `HACKʼ10` — це HACK
     letters = re.match(r"[A-Za-zА-ЩЬЮЯҐЄІЇа-щьюяґєії]+", name.strip())
     return letters.group(0).upper().translate(LOOKALIKE) if letters else ""
-
-
-def plain(rich: list | None) -> str:
-    return "".join(r.get("plain_text", "") for r in rich or []).strip()
-
-
-def page_title(page: dict) -> str:
-    """Назва сторінки чи рядка: у рядках бази title-властивість зветься як завгодно."""
-    for prop in (page.get("properties") or {}).values():
-        if prop.get("type") == "title":
-            return plain(prop["title"])
-    return plain(page.get("title"))
 
 
 def kept(name: str, prop: dict) -> bool:

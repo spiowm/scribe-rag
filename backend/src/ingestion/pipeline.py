@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import settings
 from src.connectors.gdrive import GDriveConnector
-from src.connectors.notion import NotionConnector
+from src.connectors.notion import NotionConnector, page_title
 from src.ingestion import notion_db, privacy
 from src.ingestion.chunker import Chunker
 from src.ingestion.extractors import gemini_text
@@ -91,7 +91,7 @@ async def notion_tables(notion: NotionConnector) -> tuple[list[dict], int]:
     Помилка будь-якої бази валить синк, інакше її частини виглядали б
     зниклими й видалились би.
     """
-    titles = {pid: notion_db.page_title(p) for pid, p in notion.raw_pages.items()}
+    titles = {pid: page_title(p) for pid, p in notion.raw_pages.items()}
     docs: list[dict] = []
     masked = 0
     for database_id, split_by in settings.NOTION_DATABASES:
@@ -99,7 +99,7 @@ async def notion_tables(notion: NotionConnector) -> tuple[list[dict], int]:
             database, rows, path = await notion.fetch_database(database_id)
         except Exception as e:
             raise RuntimeError(f"Notion не віддав базу {database_id}: {e}") from e
-        titles.update({r["id"]: notion_db.page_title(r) for r in rows})
+        titles.update({r["id"]: page_title(r) for r in rows})
         got, hits = notion_db.database_documents(database, rows, titles, split_by, path)
         docs += got
         masked += hits
