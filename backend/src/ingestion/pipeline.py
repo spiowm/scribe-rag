@@ -370,6 +370,8 @@ async def index(
     docs = await documents.load(db, stale & set(wanted))
     # У потоці: на тисячах документів нарізка зупинила б відповіді на десятки секунд
     nodes = await asyncio.to_thread(_chunk, docs)
+    if not nodes and not stale & set(indexed):
+        return 0  # документи без жодного фрагмента: в індексі нічого міняти
     return await qdrant.reindex(fresh_nodes=nodes, stale_ids=stale)
 
 
