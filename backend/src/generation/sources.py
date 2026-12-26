@@ -12,15 +12,13 @@ from urllib.parse import urlsplit
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.config import settings
+from src.ingestion.mail import message_url
 from src.ingestion.schemas import GENERAL
 from src.repository import documents
-from src.repository.access import DriveFacts
+from src.repository.access import GENERAL_DRIVE, NOTION, DriveFacts
 
 logger = logging.getLogger(__name__)
 
-NOTION = "Notion"
-GENERAL_DRIVE = "загальний диск"
 MAIL = "розсилка"
 
 # Останній згортний блок джерел; заголовок — як у промпті, з будь-якою оздобою.
@@ -68,9 +66,8 @@ def searched(facts: DriveFacts) -> list[str]:
 
 
 def is_mail(url: str) -> bool:
-    """Посилання на лист розсилки (`ingestion.mail.message_url`): у `documents`
-    його немає."""
-    return f"groups.google.com/d/msgid/{settings.MAIL_GROUP}/" in url
+    """Посилання на лист розсилки: у `documents` його немає."""
+    return url.startswith(message_url(""))
 
 
 def label(source: str, scope: str, facts: DriveFacts) -> str | None:

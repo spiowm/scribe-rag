@@ -20,6 +20,9 @@ from src.models.user import User
 # доступу не дає.
 MEMBER_STATUSES = {"owner", "manager", "member"}
 HEADER_PREFIX = "Members for group "
+# Назви того, що шукається завжди, — для /drives і підписів під джерелами.
+NOTION = "Notion"
+GENERAL_DRIVE = "загальний диск"
 # Позначка в записі довідника, яку ставить `caller`: адміну бота відкрито всі
 # диски з таблиці `drives`, хоч би які групи в нього були.
 BOT_ADMIN = "bot_admin"
@@ -351,7 +354,7 @@ async def drive_view(
         )
     )
     found = {i: (name, principals) for i, name, principals in rows.tuples()}
-    locked = ["Notion", "загальний диск"]
+    locked = [NOTION, GENERAL_DRIVE]
     if general in found:
         locked[1] += " " + drive_label(found[general][0])
     if settings.GENERAL_FOREIGN_DRIVES:
