@@ -20,7 +20,7 @@ Set the Drive source IDs and any group mappings through Compose or in the enviro
 | `R2_BUCKET` | Backend | Bucket used to serve meme images |
 | `PUBLIC_URL` | MCP | Public MCP base URL. The service gets it from `MCP_PUBLIC_URL` in the checked-in Compose file. |
 | `TELEGRAM_BOT_USERNAME` | Backend, MCP | Bot username for the sticker catalog and for MCP login codes |
-| `MCP_URL` | Bot | Public URL including `/mcp` |
+| `MCP_URL` | Bot | Public URL including `/mcp`, shown by `/mcp_login`. Compose builds it from `MCP_PUBLIC_URL`. |
 
 Use a MongoDB account with read-only access to the member directory. Keep PostgreSQL, Qdrant and the internal backend on loopback or a trusted private network. The backend also checks `X-Internal-Token`. Generate a shared value for the backend and bot with `openssl rand -hex 32`. Expose only the OAuth-protected MCP service to external clients.
 

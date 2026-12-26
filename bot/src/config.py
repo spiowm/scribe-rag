@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     # Той самий id, що й у бекенда: кому писати про збої і хто бачить /admin.
     ADMIN_TELEGRAM_ID: int | None = None
     # Адреса, яку людина вставляє в Gemini/Claude, — показується разом із кодом.
-    MCP_URL: str = "https://mcp.best-lviv.org.ua/mcp"
+    MCP_URL: str = "http://localhost:8077/mcp"
     # Той самий секрет, що й у бекенда: без нього бекенд відповість 401.
     INTERNAL_API_TOKEN: str = ""
 

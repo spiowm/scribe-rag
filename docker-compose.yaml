@@ -96,6 +96,8 @@ services:
       BACKEND_URL: http://backend:8000
       BOT_TOKEN: ${BOT_TOKEN:?}
       ADMIN_TELEGRAM_ID: ${ADMIN_TELEGRAM_ID:-}
+      # адреса для людини в /mcp_login
+      MCP_URL: ${MCP_PUBLIC_URL:?}/mcp
       INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:?задай INTERNAL_API_TOKEN, однаковий для backend і bot}"
       # Coolify дописує кожному сервісу `env_file` з усіма змінними застосунку,
       # а `environment` має пріоритет. Секрети інших сервісів тому перекрито
