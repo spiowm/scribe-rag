@@ -213,6 +213,9 @@ async def process_message_stream(
         hint = await build_context_hint(db, session.id, window)
         member, scopes = await access.caller(db, chain.mongo, user)
         drives = await access.drive_facts(db, user.id, member, settings.GOOGLE_DRIVES)
+        # Кінець транзакції повертає з'єднання в пул: відповідь готується до
+        # кількох хвилин, і зайняті весь цей час з'єднання вичерпали б його.
+        await db.commit()
     except BaseException:
         # стрім іще не почався, тож його finally слот не звільнить
         free_slot(user.id)
