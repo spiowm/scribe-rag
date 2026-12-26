@@ -6,9 +6,9 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# Стан однієї розмови agy розкиданий по чотирьох теках: сама база, робочі
-# файли, лок присутності й анотації. Усі названі за id розмови.
-STATE_DIRS = ("conversations", "brain", "presence", "annotations")
+# Стан розмови agy (база, робочі файли, лок присутності, анотації) і логи
+# запусків. Назви тек — чужі, тож після оновлення agy їх треба звірити.
+STATE_DIRS = ("conversations", "brain", "presence", "annotations", "log")
 
 
 def clean_once(home: str, ttl_days: float) -> tuple[int, int]:
