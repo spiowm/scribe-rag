@@ -29,6 +29,11 @@ dependencies = [
     "uvicorn>=0.48.0",
     "xlrd>=2.0.2",
 ]
+
+[tool.ruff.lint]
+# Лише помилки, що ламають запуск: невідомі імена, синтаксис, зайві імпорти.
+select = ["E9", "F"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["src"]
 
