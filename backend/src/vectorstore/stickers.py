@@ -13,6 +13,7 @@ import numpy as np
 
 from src.config import settings
 from src.connectors.r2 import presigned_get
+from src.embedding import VECTOR_SIZE
 from src.vectorstore.sticker_ranking import (
     SYNONYM_GROUPS,
     StickerRanking,
@@ -22,7 +23,6 @@ from src.vectorstore.sticker_ranking import (
 )
 
 logger = logging.getLogger(__name__)
-DIMENSIONS = 3072
 PAGE_SIZE = 30
 QUERY_TIMEOUT = 2.5
 # Ваги автодобору підібрано логістичною регресією на 371 реальному запиті
@@ -63,7 +63,7 @@ NAME_ENDING = re.compile(r"(ий|ій|ая|а|я|о|е|й|ь)$")
 
 def query_vector(values: list[float]) -> np.ndarray:
     vector = np.asarray(values, dtype=np.float32)
-    if vector.shape != (DIMENSIONS,) or not np.isfinite(vector).all():
+    if vector.shape != (VECTOR_SIZE,) or not np.isfinite(vector).all():
         raise ValueError("Некоректний вектор запиту")
     length = np.linalg.norm(vector)
     if not length or not np.isfinite(length):
@@ -121,7 +121,7 @@ class StickerIndex:
             bot_username = archive["bot_username"].item()
             records = json.loads(archive["records"].item())
             vectors = archive["vectors"].astype(np.float32, copy=False)
-        if model != expected_model or model != "gemini-embedding-2":
+        if model != expected_model:
             raise ValueError("Модель векторів стікерів не збігається з налаштуванням")
         if not isinstance(bot_id, int) or bot_id <= 0:
             raise ValueError("Каталог має некоректний ID Telegram-бота")
@@ -130,7 +130,7 @@ class StickerIndex:
         if not isinstance(records, list) or not records:
             raise ValueError("Каталог стікерів порожній або не має списку записів")
         if (
-            vectors.shape != (len(records), DIMENSIONS)
+            vectors.shape != (len(records), VECTOR_SIZE)
             or not np.isfinite(vectors).all()
         ):
             raise ValueError("Вектори стікерів не відповідають каталогу")

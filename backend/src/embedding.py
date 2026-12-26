@@ -3,6 +3,8 @@ from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 
 from src.config import settings
 
+VECTOR_SIZE = 3072  # gemini-embedding-2
+
 
 def embedding_model() -> GoogleGenAIEmbedding:
     """Модель ембедингу для запитів, синку й розсилки — з однаковими повторами."""

@@ -20,9 +20,9 @@ from qdrant_client.http.models import (
     VectorParams,
 )
 
+from src.embedding import VECTOR_SIZE
 from src.vectorstore.qdrant import (
     RARE_MAX_DF,
-    VECTOR_SIZE,
     QdrantRepository,
     rare_terms,
     term_filter,

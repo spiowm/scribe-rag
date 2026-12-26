@@ -11,10 +11,11 @@ from fastapi.testclient import TestClient
 from src.api.dependencies import get_db, internal_only
 from src.api.routers import admin, stickers
 from src.config import settings
+from src.embedding import VECTOR_SIZE
 from src.vectorstore import media_picker
 from src.vectorstore.memes import MemeRepository
 from src.vectorstore.sticker_ranking import StickerRanking
-from src.vectorstore.stickers import DIMENSIONS, StickerIndex, load_sticker_index
+from src.vectorstore.stickers import StickerIndex, load_sticker_index
 
 MODEL = "gemini-embedding-2"
 
@@ -40,7 +41,7 @@ def catalog(tmp_path):
     rows[7]["face_people"] = ["Тестецький Остап"]
     rows[8]["topics"] = ["сігма"]
     rows[9]["situations"] = ["слухаю", "розказуй"]
-    vectors = np.eye(len(rows), DIMENSIONS, dtype=np.float32)
+    vectors = np.eye(len(rows), VECTOR_SIZE, dtype=np.float32)
     path = tmp_path / "test.npz"
     np.savez(
         path,
@@ -70,12 +71,12 @@ def test_auto_sticker_weighs_similarity_names_and_tags():
     rows[0]["face_people"] = ["Тестецький Остап"]
     rows[1]["topics"] = ["BEST CTF"]
     rows[2]["topics"] = rows[3]["topics"] = ["сігма"]
-    vectors = rng.normal(size=(len(rows), DIMENSIONS)).astype(np.float32)
+    vectors = rng.normal(size=(len(rows), VECTOR_SIZE)).astype(np.float32)
     vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
     index = StickerIndex(rows, vectors, 1)
 
     def near(**weights):
-        query = rng.normal(size=DIMENSIONS)
+        query = rng.normal(size=VECTOR_SIZE)
         query /= np.linalg.norm(query)
         for idx, weight in weights.items():
             query += weight * vectors[int(idx.removeprefix("s"))]

@@ -31,6 +31,7 @@ from qdrant_client.http.models import (
     VectorParams,
 )
 
+from src.embedding import VECTOR_SIZE
 from src.ingestion.schemas import GENERAL, ChunkPayload, SearchHit
 from src.text import APOSTROPHES
 
@@ -59,7 +60,6 @@ def term_forms(term: str) -> list[str]:
 
 QDRANT_TIMEOUT = 30  # секунд
 UPSERT_BATCH = 128
-VECTOR_SIZE = 3072  # gemini-embedding-2
 # Найбільша частота назви, за якої для неї ще йде окремий запит. Стала, а
 # не 4 × limit: інакше MCP з limit 8 відкидав прізвища, які бот з limit 25
 # бере. У журналі MCP 26 зі 102 викликів із назвами лишались без жодної,
