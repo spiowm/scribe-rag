@@ -19,6 +19,7 @@ from typing import Literal
 import xlrd
 from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.worksheet.worksheet import Worksheet
 
 from src.ingestion.sheet_colors import colored_lines
 
@@ -158,6 +159,22 @@ def _book_text(
     return "\n\n".join(blocks)
 
 
+def _values(ws: Worksheet) -> Iterable[Sequence]:
+    """Рядки аркуша до останньої клітинки зі значенням.
+
+    `ws.max_row` рахує й відформатовані порожні: одна така клітинка в останньому
+    рядку змушувала б openpyxl створити мільйони об'єктів.
+    """
+    filled = [place for place, cell in ws._cells.items() if cell.value is not None]
+    if not filled:
+        return ()
+    return ws.iter_rows(
+        max_row=max(row for row, _ in filled),
+        max_col=max(column for _, column in filled),
+        values_only=True,
+    )
+
+
 def sheet_text(blob: bytes) -> tuple[str, int]:
     """Усі аркуші книги текстом. Сторінок нуль — OCR тут не застосовний.
 
@@ -167,8 +184,7 @@ def sheet_text(blob: bytes) -> tuple[str, int]:
     wb = load_workbook(io.BytesIO(blob), data_only=True)
     try:
         text = _book_text(
-            (ws.title, ws.iter_rows(values_only=True), colored_lines(ws))
-            for ws in wb.worksheets
+            (ws.title, _values(ws), colored_lines(ws)) for ws in wb.worksheets
         )
     finally:
         wb.close()
