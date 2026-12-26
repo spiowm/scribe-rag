@@ -11,8 +11,10 @@ CHARS_PER_TOKEN = 2.6
 HISTORY_TOKEN_BUDGET = 24_000
 
 
-async def create_session(db: AsyncSession, user_id: int) -> ChatSession:
-    session = ChatSession(user_id=user_id)
+async def create_session(
+    db: AsyncSession, user_id: int, inline: bool = False
+) -> ChatSession:
+    session = ChatSession(user_id=user_id, inline=inline)
     db.add(session)
     await db.commit()
     await db.refresh(session)
@@ -20,9 +22,11 @@ async def create_session(db: AsyncSession, user_id: int) -> ChatSession:
 
 
 async def get_active_session(db: AsyncSession, user_id: int) -> ChatSession | None:
+    """Поточна розмова з ботом. Інлайн-питання не рахуються: інакше наступне
+    приватне повідомлення продовжило б питання з чужого чату."""
     session = await db.execute(
         select(ChatSession)
-        .where(ChatSession.user_id == user_id)
+        .where(ChatSession.user_id == user_id, ChatSession.inline.is_(False))
         .order_by(ChatSession.id.desc())
         .limit(1)
     )

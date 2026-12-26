@@ -17,9 +17,9 @@ from src.handlers import (
     chat,
     commands,
     digest,
-    documents,
     drives,
     errors,
+    inline_ask,
     inline_choice,
     onboarding,
     rating,
@@ -36,7 +36,7 @@ bot = Bot(
     default=DefaultBotProperties(allow_sending_without_reply=True),
 )
 dp = Dispatcher()
-# У групах і каналах доступний лише інлайн-пошук.
+# У групах і каналах доступний лише інлайн.
 dp.update.outer_middleware(PrivateOnly())
 dp.update.outer_middleware(Sender())
 
@@ -48,8 +48,8 @@ dp.include_router(admin.router)
 dp.include_router(access.router)
 dp.include_router(drives.router)
 dp.include_router(digest.router)
-# documents перед stickers: його фільтр за префіксом «?», стікери ловлять решту.
-dp.include_router(documents.router)
+# inline_ask перед inline_choice: той записує решту виборів, тобто стікери.
+dp.include_router(inline_ask.router)
 dp.include_router(stickers.router)
 dp.include_router(inline_choice.router)
 # chat.router останній: у ньому @router.message() ловить усе, що не розібрали вище.
@@ -102,7 +102,7 @@ async def on_startup(dispatcher: Dispatcher, bot: Bot) -> None:
 
 async def on_shutdown(dispatcher: Dispatcher) -> None:
     dispatcher["digest_task"].cancel()
-    await chat.stop()
+    await asyncio.gather(chat.stop(), inline_ask.stop())
     await dispatcher["api_client"].close()
 
 

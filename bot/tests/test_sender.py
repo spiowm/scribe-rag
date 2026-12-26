@@ -14,8 +14,8 @@ from src.handlers import (
     chat,
     commands,
     digest,
-    documents,
     drives,
+    inline_ask,
     onboarding,
     stickers,
 )
@@ -24,7 +24,7 @@ from src.sender import Sender
 
 ROUTERS = [
     module.router
-    for module in (commands, onboarding, drives, digest, documents, stickers, chat)
+    for module in (commands, onboarding, drives, digest, inline_ask, stickers, chat)
 ]
 
 
@@ -89,7 +89,7 @@ def send(monkeypatch, nick: str | None, **update) -> list[httpx.Request]:
     "update",
     [{"text": t} for t in ("/start", "/start ib_0123456789abcdef", "/mcp_login")]
     + [{"text": t} for t in ("/new", "/drives", "/digest", "/stickers", "питання")]
-    + [{"query": "кіт"}, {"query": "?статут"}],
+    + [{"query": ")кіт"}, {"query": "статут"}],
     ids=lambda update: next(iter(update.values())),
 )
 def test_every_request_carries_nick(monkeypatch, update):

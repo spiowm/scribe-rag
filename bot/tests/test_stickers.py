@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from aiogram import Bot, Dispatcher, Router
+from aiogram import Bot, Dispatcher, F, Router
 from aiogram.methods import AnswerInlineQuery
 from aiogram.types import InlineQuery, Update, User
 
@@ -33,7 +33,9 @@ def dispatch_inline(
 
     async def feed() -> None:
         router = Router()
-        router.inline_query.register(stickers.search_stickers)
+        router.inline_query.register(
+            stickers.search_stickers, F.query.startswith(stickers.PREFIX)
+        )
         dispatcher = Dispatcher()
         dispatcher.update.outer_middleware(PrivateOnly())
         dispatcher.include_router(router)
@@ -47,7 +49,7 @@ def dispatch_inline(
                     inline_query=InlineQuery(
                         id="inline-query",
                         from_user=User(id=1, is_bot=False, first_name="Fixture"),
-                        query="стікер з Тестчуком",
+                        query=")стікер з Тестчуком",
                         offset=offset,
                         chat_type="supergroup",
                     ),

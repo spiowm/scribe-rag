@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from src.api.dependencies import get_db, internal_only
 from src.api.routers import inline
 from src.config import settings
-from src.repository.inline_log import DOCUMENT, STICKER, locate, result_id
+from src.repository.inline_log import locate
 
 
 def search(page_offset: int, *results: str) -> SimpleNamespace:
@@ -17,17 +17,9 @@ def search(page_offset: int, *results: str) -> SimpleNamespace:
 def test_choice_is_located_in_the_latest_page_with_that_result():
     # Найсвіжіша видача — перша: друга сторінка, де стікер «b» на 31-му місці.
     searches = [search(30, "b", "c"), search(0, "a", "b")]
-    assert locate(STICKER, "b", searches) == ("b", 31)
-    assert locate(STICKER, "a", searches) == ("a", 1)
-    assert locate(STICKER, "zzz", searches) == ("zzz", None)
-
-
-def test_document_choice_maps_telegram_hash_back_to_source_id():
-    searches = [search(0, "notion-1", "drive-2")]
-    assert locate(DOCUMENT, result_id(DOCUMENT, "drive-2"), searches) == (
-        "drive-2",
-        2,
-    )
+    assert locate("b", searches) == 31
+    assert locate("a", searches) == 1
+    assert locate("zzz", searches) is None
 
 
 def test_chosen_endpoint_records_in_background(monkeypatch):

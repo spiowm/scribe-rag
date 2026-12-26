@@ -13,6 +13,7 @@ from src.api_client import ApiClient
 from src.handlers.admin import alert
 from src.handlers.errors import FAILED
 from src.handlers.rating import keyboard
+from src.handlers.stickers import PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -22,12 +23,13 @@ router = Router()
 CAPTION_MAX = 400
 
 # Замінює плашку «via @бот», яку бот своєму повідомленню поставити не може:
-# відкриває інлайн-видачу стікерів у цьому ж чаті.
+# відкриває інлайн-видачу стікерів у цьому ж чаті. Слово після дужки
+# необов'язкове: без нього видача за замовчуванням.
 SEARCH_KEYBOARD = InlineKeyboardMarkup(
     inline_keyboard=[
         [
             InlineKeyboardButton(
-                text="🔍 Шукати стікери", switch_inline_query_current_chat=""
+                text="🔍 Шукати стікери", switch_inline_query_current_chat=PREFIX
             )
         ]
     ]

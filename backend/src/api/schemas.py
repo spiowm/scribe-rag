@@ -21,6 +21,9 @@ class ChatRequest(BaseModel):
     bot_id: int | None = None
     # Звідки прийшло питання, якщо людина набрала його не сама.
     source: Literal["infobook"] | None = None
+    # Питання з інлайну, відповідь побачить чужий чат: general — лише загальна
+    # база, full — ще й диски того, хто питає.
+    inline: Literal["general", "full"] | None = None
 
 
 class CardRequest(BaseModel):

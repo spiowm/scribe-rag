@@ -1,7 +1,10 @@
+"""Інлайн-пошук стікерів: `@бот )запит`. Без дужки це питання боту
+(`inline_ask.py`)."""
+
 import logging
 
 import httpx
-from aiogram import Bot, Router
+from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import (
     InlineQuery,
@@ -13,9 +16,10 @@ from src.api_client import ApiClient
 
 logger = logging.getLogger(__name__)
 router = Router()
+PREFIX = ")"
 
 
-@router.inline_query()
+@router.inline_query(F.query.startswith(PREFIX))
 async def search_stickers(query: InlineQuery, api_client: ApiClient, bot: Bot) -> None:
     offset = int(query.offset) if query.offset.isdecimal() else 0
     results: list[InlineQueryResultCachedSticker] = []
@@ -25,7 +29,11 @@ async def search_stickers(query: InlineQuery, api_client: ApiClient, bot: Bot) -
 
     try:
         page = await api_client.search_stickers(
-            query.from_user.id, query.query, offset, bot.id, query.chat_type
+            query.from_user.id,
+            query.query.lstrip(PREFIX).strip(),
+            offset,
+            bot.id,
+            query.chat_type,
         )
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Пошук стікерів недоступний (%s)", type(exc).__name__)

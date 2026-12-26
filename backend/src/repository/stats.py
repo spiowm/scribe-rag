@@ -72,19 +72,20 @@ limit :limit
 """)
 
 
-# Інлайн за вікно. Запит приходить на кожну літеру, тож надійна міра — люди
-# й вибори, а не кількість запитів.
+# Інлайн за вікно: питання боту з чужих чатів і надіслані стікери.
 INLINE = text("""
 with since as (select now() - make_interval(days => :days) as at)
 select
-    (select count(distinct user_id) from inline_searches
-      where created_at >= (select at from since)) as inline_users,
+    count(a.id) as inline_questions,
+    count(distinct s.user_id) as inline_askers,
+    count(a.id) filter (where a.run->>'inline' = 'full') as inline_full,
     (select count(*) from inline_choices
       where kind = 'sticker' and created_at >= (select at from since))
-        as sticker_choices,
-    (select count(*) from inline_choices
-      where kind = 'document' and created_at >= (select at from since))
-        as document_choices
+        as sticker_choices
+from messages a
+join chat_sessions s on s.id = a.session_id
+where s.inline and a.role = 'assistant'
+  and a.created_at >= (select at from since)
 """)
 
 # Хто натискав Start за вікно, скільки з них так і не дали номера і скільки
@@ -98,13 +99,14 @@ left join users u on u.telegram_id = s.telegram_id
 where s.created_at >= now() - make_interval(days => :days)
 """)
 
-# Запити, після яких людина щось надіслала, — найчастіші.
+# Запити, після яких людина надіслала стікер, — найчастіші.
 TOP_CHOSEN = text("""
-select kind, query, count(*) as times,
+select query, count(*) as times,
        percentile_cont(0.5) within group (order by rank) as median_rank
 from inline_choices
-where created_at >= now() - make_interval(days => :days)
-group by kind, query
+where kind = 'sticker'
+  and created_at >= now() - make_interval(days => :days)
+group by query
 order by times desc, max(id) desc
 limit :limit
 """)

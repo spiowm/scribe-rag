@@ -92,4 +92,4 @@ def test_waiting_media_does_not_hold_up_reply(
 def test_search_button_opens_inline_stickers_here():
     (row,) = chat.SEARCH_KEYBOARD.inline_keyboard
     (button,) = row
-    assert button.switch_inline_query_current_chat == ""
+    assert button.switch_inline_query_current_chat == ")"
