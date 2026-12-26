@@ -73,6 +73,14 @@ def test_general_wins_over_drive_for_the_same_file(one_drive):
     assert [(x["scope"], x["path"]) for x in out] == [(GENERAL, "Documents")]
 
 
+def test_shortcut_does_not_replace_the_place_of_the_file(one_drive):
+    own, linked = f("a", "2. Minutes", drive=BTW), f("a", "Для новачків", drive=BTW)
+    assert targets(FakeDrive([], [own, linked]))[0]["path"] == "BTW/2. Minutes"
+    own, linked = f("b", "Правила", drive=MEMBERS), f("b", "Ярлики", drive=MEMBERS)
+    assert targets(FakeDrive([own, linked], []))[0]["path"] == "Правила"
+    assert targets(FakeDrive([], [f("c", "Х", drive=BOARDS)]))[0]["scope"] == BOARDS
+
+
 def test_whole_general_drive_is_general_with_path_from_its_root():
     """Не лише `Documents`: таблиця планування в корені й `Logos` теж загальні,
     а шлях — від кореня диска, без його назви."""

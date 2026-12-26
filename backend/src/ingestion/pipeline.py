@@ -33,6 +33,7 @@ from src.ingestion.schemas import GENERAL, ChunkMetadata
 from src.ingestion.sheets import HEAD, table_summary
 from src.models.document import Document
 from src.repository import documents
+from src.repository.access import drive_label
 from src.vectorstore.qdrant import QdrantRepository
 
 logger = logging.getLogger(__name__)
@@ -154,6 +155,13 @@ async def extract_notion(
     return out
 
 
+def _first_by_id(files: list[dict]) -> list[dict]:
+    first: dict[str, dict] = {}
+    for f in files:
+        first.setdefault(f["id"], f)
+    return list(first.values())
+
+
 async def gdrive_targets(gdrive: GDriveConnector) -> list[dict]:
     """Файли всіх джерел Drive з `scope`: загальний диск і диски з конфігу.
 
@@ -199,16 +207,18 @@ async def gdrive_targets(gdrive: GDriveConnector) -> list[dict]:
         ),
     )
     by_id: dict[str, dict] = {}
+    # Файл може прийти кілька разів: сам і через ярлики. Його місце — там, де він
+    # лежить, а `list_drive` віддає файли диска перед ярликами.
     for drive_id, files in zip(active, drives):
-        short = names[drive_id].removeprefix("BEST Lviv - ")
-        for f in files:
+        short = drive_label(names[drive_id])
+        for f in _first_by_id(files):
             scope = scope_for(f, drive_id)
-            if scope is None:
+            if scope is None or (f["id"] in by_id and f.get("driveId") != drive_id):
                 continue
             path = f"{short}/{f['path']}" if f["path"] else short
             by_id[f["id"]] = {**f, "path": path, "scope": scope}
     # загальне перекриває: файл, видимий усім, не має ховатись за диском
-    for f in general:
+    for f in _first_by_id(general):
         scope = scope_for(f, GENERAL)
         if scope is None:
             if f.get("driveId") not in paused:
