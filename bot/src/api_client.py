@@ -131,11 +131,18 @@ class ApiClient:
         response.raise_for_status()
         return response.json()
 
-    async def toggle_drive(self, telegram_id: int, drive_id: str) -> dict | None:
-        """Те саме, що `drives`, після перемикання. None — доступу до диска
-        немає (або номер не підтверджено)."""
+    async def set_drive(
+        self, telegram_id: int, drive_id: str, enabled: bool
+    ) -> dict | None:
+        """Те саме, що `drives`, після зміни. None — доступу до диска немає
+        (або номер не підтверджено)."""
         response = await self._client.post(
-            "/drives/toggle", json={"telegram_id": telegram_id, "drive_id": drive_id}
+            "/drives/set",
+            json={
+                "telegram_id": telegram_id,
+                "drive_id": drive_id,
+                "enabled": enabled,
+            },
         )
         if response.status_code == 403:
             return None

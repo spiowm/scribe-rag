@@ -1,6 +1,12 @@
 """/drives: що завжди, диски людини й диски без доступу rich-повідомленням."""
 
-from src.handlers.drives import PREFIX, render
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from src.handlers.drives import PREFIX, on_press, render
 from src.rich import prepare
 
 
@@ -50,7 +56,8 @@ def test_sections_and_buttons():
     assert kb is not None
     buttons = [[b.text for b in row] for row in kb.inline_keyboard]
     assert buttons == [["✅ BTW", "✅ CTF", "✅ EBEC"], ["⏸ EJF", "✅ LEoE"]]
-    assert kb.inline_keyboard[1][0].callback_data == PREFIX + "0AEJF"
+    assert kb.inline_keyboard[1][0].callback_data == PREFIX + "on:0AEJF"
+    assert kb.inline_keyboard[0][0].callback_data == PREFIX + "off:0ABTW"
     assert "довіднику" not in text
     assert prepare(text) == text  # тегів немає, тож rich.prepare нічого не міняє
 
@@ -80,3 +87,26 @@ def test_drive_without_grants_and_pipe_in_name():
         "no_access": [{"name": "A|B", "how": []}],
     }
     assert table(render(view)[0], "Немає доступу") == [["A\\|B", "—"]]
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [("on:0AEJF", True), ("off:0AEJF", False), ("0AEJF", None)],
+)
+def test_button_sets_the_state_written_on_it(data, expected):
+    api = SimpleNamespace(
+        set_drive=AsyncMock(return_value=VIEW), drives=AsyncMock(return_value=VIEW)
+    )
+    callback = SimpleNamespace(
+        data=PREFIX + data,
+        from_user=SimpleNamespace(id=42),
+        message=None,
+        answer=AsyncMock(),
+    )
+    asyncio.run(on_press(callback, api))
+    if expected is None:  # кнопка старого формату лише показує чинний стан
+        api.set_drive.assert_not_awaited()
+        api.drives.assert_awaited_once_with(42)
+    else:
+        api.set_drive.assert_awaited_once_with(42, "0AEJF", enabled=expected)
+    callback.answer.assert_awaited_once()

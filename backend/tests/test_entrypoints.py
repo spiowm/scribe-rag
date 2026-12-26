@@ -98,11 +98,11 @@ def test_mcp_without_user_searches_only_general(monkeypatch):
     assert got["scopes"] == [GENERAL]
 
 
-def test_toggle_of_a_drive_without_access_is_403(monkeypatch):
+def test_setting_a_drive_without_access_is_403(monkeypatch):
     from src.api.routers import drives
     from src.repository import access
 
-    toggled = []
+    changed = []
 
     async def caller(db, mongo, user):
         return {"email": "a@b.c"}, [GENERAL, "MINE"]
@@ -110,20 +110,20 @@ def test_toggle_of_a_drive_without_access_is_403(monkeypatch):
     async def drive_view(db, user_id, member, indexed):
         return {"drives": [{"id": "MINE", "name": "Mine", "on": True, "via": []}]}
 
-    async def toggle_drive(db, user_id, drive_id):
-        toggled.append(drive_id)
+    async def set_drive(db, user_id, drive_id, enabled):
+        changed.append((drive_id, enabled))
 
     monkeypatch.setattr(access, "caller", caller)
     monkeypatch.setattr(access, "drive_view", drive_view)
-    monkeypatch.setattr(access, "toggle_drive", toggle_drive)
+    monkeypatch.setattr(access, "set_drive", set_drive)
     user = SimpleNamespace(id=1)
 
-    def toggle(drive_id):
-        body = SimpleNamespace(drive_id=drive_id)
-        return asyncio.run(drives.toggle(body, user, None, None))  # pyright: ignore[reportArgumentType]
+    def turn_off(drive_id):
+        body = SimpleNamespace(drive_id=drive_id, enabled=False)
+        return asyncio.run(drives.set_drive(body, user, None, None))  # pyright: ignore[reportArgumentType]
 
     with pytest.raises(HTTPException) as err:
-        toggle("FOREIGN")
-    assert err.value.status_code == 403 and toggled == []
-    toggle("MINE")
-    assert toggled == ["MINE"]
+        turn_off("FOREIGN")
+    assert err.value.status_code == 403 and changed == []
+    turn_off("MINE")
+    assert changed == [("MINE", False)]

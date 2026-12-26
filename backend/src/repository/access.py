@@ -374,11 +374,20 @@ async def drive_view(
     }
 
 
-async def toggle_drive(db: AsyncSession, user_id: int, drive_id: str) -> None:
-    """Вимикає диск, якщо ввімкнений, і навпаки. Доступ перевіряє той, хто кличе."""
-    row = await db.get(DriveOptOut, (user_id, drive_id))
-    if row is None:
-        db.add(DriveOptOut(user_id=user_id, drive_id=drive_id))
+async def set_drive(
+    db: AsyncSession, user_id: int, drive_id: str, enabled: bool
+) -> None:
+    """Вмикає чи вимикає диск у пошуку. Доступ перевіряє той, хто кличе."""
+    if enabled:
+        await db.execute(
+            delete(DriveOptOut).where(
+                DriveOptOut.user_id == user_id, DriveOptOut.drive_id == drive_id
+            )
+        )
     else:
-        await db.delete(row)
+        await db.execute(
+            insert(DriveOptOut)
+            .values(user_id=user_id, drive_id=drive_id)
+            .on_conflict_do_nothing()
+        )
     await db.commit()

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.dependencies import get_db, get_mongo, get_user
-from src.api.schemas import DriveToggleRequest
+from src.api.schemas import DriveRequest
 from src.config import settings
 from src.connectors.mongo import MongoConnector
 from src.models.user import User
@@ -26,9 +26,9 @@ async def list_drives(
     return await _view(db, mongo, user)
 
 
-@router.post("/toggle")
-async def toggle(
-    body: DriveToggleRequest,
+@router.post("/set")
+async def set_drive(
+    body: DriveRequest,
     user: User = Depends(get_user),
     db: AsyncSession = Depends(get_db),
     mongo: MongoConnector = Depends(get_mongo),
@@ -39,5 +39,5 @@ async def toggle(
     view = await _view(db, mongo, user)
     if body.drive_id not in {d["id"] for d in view["drives"]}:
         raise HTTPException(403, "no_access")
-    await access.toggle_drive(db, user.id, body.drive_id)
+    await access.set_drive(db, user.id, body.drive_id, body.enabled)
     return await _view(db, mongo, user)

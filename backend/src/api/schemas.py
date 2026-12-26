@@ -80,6 +80,7 @@ class GroupImportRequest(BaseModel):
     group: str | None = None  # адреса групи, якщо назва у файлі не збігається
 
 
-class DriveToggleRequest(BaseModel):
+class DriveRequest(BaseModel):
     telegram_id: int
     drive_id: str
+    enabled: bool
