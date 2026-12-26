@@ -45,10 +45,11 @@ kb = ReplyKeyboardMarkup(
 @router.message(Command("mcp_login"))
 async def cmd_mcp_login(message: types.Message, api_client: ApiClient):
     assert message.from_user
-    code = await api_client.login_code(message.from_user.id)
-    if code is None:
+    login = await api_client.login_code(message.from_user.id)
+    if login is None:
         await message.reply(
-            "Спершу підтверди, що ти член BEST Lviv: поділись номером телефону.",
+            "Спершу підтверди, що ти член BEST Lviv: поділись номером телефону. "
+            "Після цього повтори /mcp_login.",
             reply_markup=kb,
         )
         return
@@ -63,11 +64,11 @@ async def cmd_mcp_login(message: types.Message, api_client: ApiClient):
         f"URL: <code>{settings.MCP_URL}</code>\n"
         "\n"
         f"<b>2.</b> На сторінці входу встав цей код:\n"
-        f"<code>{code}</code>\n"
+        f"<code>{login['code']}</code>\n"
         "\n"
         '<b>3.</b> У Gemini / ChatGPT починай з <code>@BEST Lviv</code>\n'
         "\n"
-        "<i>Код діє 5 хв і спрацює один раз.</i>",
+        f"<i>Код діє {login['expires_in'] // 60} хв і спрацює один раз.</i>",
         parse_mode="HTML",
         disable_web_page_preview=True,
     )
