@@ -26,8 +26,8 @@ def fake_agy(tmp_path, *lines: str) -> str:
     return str(script)
 
 
-def start(tmp_path, bin_path: str) -> str:
-    proc = AgyProcess(
+def process(tmp_path, bin_path: str) -> AgyProcess:
+    return AgyProcess(
         bin_path=bin_path,
         home=str(tmp_path),
         workdir=str(tmp_path),
@@ -35,7 +35,10 @@ def start(tmp_path, bin_path: str) -> str:
         schema_path=str(tmp_path / "schema.json"),
         turn_timeout=5,
     )
-    return asyncio.run(proc.start())
+
+
+def start(tmp_path, bin_path: str) -> None:
+    asyncio.run(process(tmp_path, bin_path).start())
 
 
 def test_result_instead_of_init_keeps_reason(tmp_path):
@@ -44,11 +47,61 @@ def test_result_instead_of_init_keeps_reason(tmp_path):
         start(tmp_path, bin_path)
 
 
-def test_init_gives_conversation(tmp_path):
-    bin_path = fake_agy(
-        tmp_path, json.dumps({"event": "init", "conversation_id": "c1"})
-    )
-    assert start(tmp_path, bin_path) == "c1"
+INIT = json.dumps({"event": "init", "conversation_id": "c1"})
+
+
+def test_init_starts_a_conversation(tmp_path):
+    start(tmp_path, fake_agy(tmp_path, INIT))
+
+
+def test_cancelled_twice_still_kills_the_process(tmp_path):
+    """Так скасовує anyio, коли бот обриває стрім посеред відповіді."""
+    script = tmp_path / "agy"
+    # exec: інакше вбито було б лише оболонку, а sleep лишився б жити
+    script.write_text(f"#!/bin/sh\necho '{INIT}'\nexec sleep 60\n")
+    script.chmod(0o755)
+
+    async def run():
+        agy = process(tmp_path, str(script))
+
+        async def answer():
+            try:
+                await agy.start()
+                await agy.send("питання")
+            finally:
+                await agy.close()
+
+        task = asyncio.create_task(answer())
+        while agy.proc is None:
+            await asyncio.sleep(0.01)
+        child = agy.proc
+        await asyncio.sleep(0.2)
+        for _ in range(2):
+            task.cancel()
+            await asyncio.sleep(0.05)
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await asyncio.wait_for(child.wait(), 5)
+        assert child.returncode == -9
+
+    asyncio.run(run())
+
+
+def test_agy_dying_on_input_is_an_agy_error(tmp_path):
+    script = tmp_path / "agy"
+    script.write_text(f"#!/bin/sh\necho '{INIT}'\nhead -c 10 >/dev/null\n")
+    script.chmod(0o755)
+
+    async def run():
+        agy = process(tmp_path, str(script))
+        await agy.start()
+        try:
+            await agy.send("х" * 2_000_000)
+        finally:
+            await agy.close()
+
+    with pytest.raises(AgyError):
+        asyncio.run(run())
 
 
 CALLS = {
