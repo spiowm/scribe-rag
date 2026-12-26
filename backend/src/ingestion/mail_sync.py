@@ -88,13 +88,13 @@ async def sync(gmail, repo, now: datetime) -> dict:
         raw, gmail_thread = await gmail.get_raw(gmail_id)
         try:
             from_group, refs = header_facts(raw)
-        except Exception:  # noqa: BLE001 — зламані заголовки
+            row = parse_message(raw) if from_group else None
+        except Exception:  # noqa: BLE001 — один зламаний лист не спиняє решту
             stats["broken"] += 1
             continue
         if not from_group:
             stats["foreign"] += 1
             continue
-        row = parse_message(raw)
         if row is None:
             stats["broken"] += 1
             continue
