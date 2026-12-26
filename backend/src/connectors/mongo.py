@@ -367,7 +367,8 @@ class MongoConnector:
         if mentor_resolved:
             result["mentor_resolved"] = mentor_resolved
         if family and not count:
-            result["families"] = await self._members.distinct("family")
+            known = await self._members.distinct("family")
+            result["families"] = [name for name in known if name]
 
         if group_by:
             field = "mentor_name" if group_by == "mentor" else group_by

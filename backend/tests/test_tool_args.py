@@ -59,7 +59,7 @@ def test_unknown_family_returns_the_real_ones():
     mongo = MongoConnector.__new__(MongoConnector)
     mongo._members = SimpleNamespace(
         count_documents=AsyncMock(return_value=0),
-        distinct=AsyncMock(return_value=["Білики", "Кролики"]),
+        distinct=AsyncMock(return_value=["", "Білики", "Кролики"]),
         find=lambda *_: _nobody(),
     )
     result = asyncio.run(mongo.query_members(family="Зайці"))
