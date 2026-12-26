@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from src.api.dependencies import get_db, get_user
 from src.connectors.mongo import same_nick
-from src.generation import tools
+from src.generation import member_tools
 from src.repository import users
 
 MEMBER = {
@@ -68,14 +68,14 @@ def test_request_refreshes_nick(monkeypatch, sent, stored, commits):
 
 
 def find(monkeypatch, name: str, found: list[dict], user) -> dict:
-    monkeypatch.setattr(tools, "async_session_maker", lambda: nullcontext())
+    monkeypatch.setattr(member_tools, "async_session_maker", lambda: nullcontext())
     monkeypatch.setattr(users, "get_user_by_phones", AsyncMock(return_value=user))
     monkeypatch.setattr(users, "get_user_by_username", AsyncMock(return_value=user))
     mongo = SimpleNamespace(
         search_members=AsyncMock(return_value=found),
         find_member_by_phone=AsyncMock(return_value={"_id": 1, **MEMBER}),
     )
-    return asyncio.run(tools.run_find_person(mongo, name))
+    return asyncio.run(member_tools.run_find_person(mongo, name))
 
 
 def test_card_shows_fresh_nick_and_keeps_infobook_one(monkeypatch):

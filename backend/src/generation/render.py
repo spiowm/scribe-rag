@@ -4,7 +4,8 @@ import json
 
 from mcp import types
 
-from src.generation.tools import TOOLS, Limits
+from src.generation.tool_spec import Limits
+from src.generation.tools import TOOLS
 
 
 def mcp_tools(extra: dict[str, str] | None = None) -> list[types.Tool]:

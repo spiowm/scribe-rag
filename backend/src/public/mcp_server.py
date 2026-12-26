@@ -14,7 +14,8 @@ from src.generation.prompts import (
     user_context,
 )
 from src.generation.render import mcp_tools, result_text
-from src.generation.tools import TOOLS, Limits
+from src.generation.tool_spec import Limits
+from src.generation.tools import TOOLS
 from src.ingestion.schemas import GENERAL
 from src.models.mcp_call import McpCall
 from src.models.user import User

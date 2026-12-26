@@ -20,7 +20,7 @@ from mcp.server.lowlevel.server import Server
 
 from src.config import settings
 from src.generation.render import mcp_tools, result_text
-from src.generation.tools import Limits
+from src.generation.tool_spec import Limits
 
 logger = logging.getLogger(__name__)
 

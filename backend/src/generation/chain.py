@@ -5,7 +5,6 @@ import logging
 import time
 from collections.abc import Callable
 from datetime import datetime
-from zoneinfo import ZoneInfo
 from pathlib import Path
 
 from google import genai
@@ -13,18 +12,19 @@ from google.genai import types
 
 from src.config import settings
 from src.connectors.mongo import MongoConnector
+from src.dates import KYIV
 from src.generation import agent_mcp, agy_protocol, models_check, tools
 from src.generation.agy_process import AgyError, AgyProcess, write_settings
 from src.generation.prompts import BOT_PROMPT, user_context
 from src.generation.render import result_text
+from src.generation.tool_spec import Limits
 from src.models.message import Message
 from src.vectorstore.mail import MailRepository
 from src.vectorstore.qdrant import QdrantRepository
 
 logger = logging.getLogger(__name__)
 
-KYIV = ZoneInfo("Europe/Kyiv")
-LIMITS = tools.Limits()
+LIMITS = Limits()
 NUM_ITERATIONS = 8  # складний шлях буває в 4 кроки — береться із запасом удвічі
 
 # Чим відповіли на цей запит — для інформаційного рядка під повідомленням.
@@ -228,7 +228,7 @@ class RagChain:
         self,
         fc,
         scopes: list[str],
-        limits: tools.Limits = LIMITS,
+        limits: Limits = LIMITS,
         drop_seen: bool = True,
     ) -> dict:
         args = dict(fc.args or {})

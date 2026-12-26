@@ -33,7 +33,7 @@ def test_fold_makes_modifier_apostrophe_a_separator():
 
 
 def test_partial_match_note_ignores_apostrophe_kind():
-    from src.generation.tools import _partial_match_note
+    from src.generation.member_tools import _partial_match_note
 
     person = [{"first_name": "Мар'ян", "last_name": "Приклад'як"}]
     for query in ["Марʼян Приклад'як", "Мар’ян Прикладʼяк", "Мар'ян Приклад'як"]:

@@ -8,14 +8,16 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from src.generation import tools
+from src.dates import period_edge
+from src.generation import knowledge_tools
+from src.generation.tool_spec import Limits
 from src.ingestion.schemas import GENERAL, ChunkPayload, SearchHit
 from src.generation.render import changed_as_text, search_as_text
 from src.repository import documents
 from src.vectorstore.qdrant import QdrantRepository
 
 DRIVE = "BTW_DRIVE"
-LIMITS = tools.Limits()
+LIMITS = Limits()
 
 
 class FakeSession:
@@ -38,7 +40,7 @@ def document(**kw):
 
 
 def search(repo, args, scopes=(GENERAL,)):
-    return asyncio.run(tools.run_search(repo, args, LIMITS, list(scopes)))
+    return asyncio.run(knowledge_tools.run_search(repo, args, LIMITS, list(scopes)))
 
 
 def repo_returning(*points):
@@ -111,8 +113,8 @@ def test_without_query_lists_changed_documents(monkeypatch):
         assert scopes == [GENERAL, DRIVE] and limit == LIMITS.changed
         return [document(), document(source_id="d2", path="")], 130
 
-    monkeypatch.setattr(tools, "async_session_maker", FakeSession)
-    monkeypatch.setattr(tools.documents, "changed", changed)
+    monkeypatch.setattr(knowledge_tools, "async_session_maker", FakeSession)
+    monkeypatch.setattr(knowledge_tools.documents, "changed", changed)
     result = search(None, {"changed_after": "2026-12-16"}, [GENERAL, DRIVE])
     assert result["total"] == 130
     assert result["results"][0] == {
@@ -146,7 +148,7 @@ def test_list_is_limited_to_allowed_scopes_and_utc_edge():
             statements.append(stmt)
             return 0
 
-    since = tools.period_edge("2026-12-16", end=False)
+    since = period_edge("2026-12-16", end=False)
     assert since is not None
     assert asyncio.run(documents.changed(Db(), since, [GENERAL], 5)) == ([], 0)  # pyright: ignore[reportArgumentType]
     for stmt in statements:
@@ -168,4 +170,4 @@ def test_list_is_limited_to_allowed_scopes_and_utc_edge():
     ],
 )
 def test_label_shows_the_filter(args, label):
-    assert tools._search_label(args) == label
+    assert knowledge_tools.search_label(args) == label

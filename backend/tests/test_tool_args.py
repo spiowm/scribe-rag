@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from src.connectors.mongo import MongoConnector
-from src.generation import tools
-from src.ingestion.mail import KYIV
+from src.dates import KYIV
+from src.generation import knowledge_tools, member_tools, tool_spec
 
 
 @pytest.mark.parametrize(
@@ -22,19 +22,19 @@ from src.ingestion.mail import KYIV
     ],
 )
 def test_terms_in_any_form(value, expected):
-    assert tools.name_list(value) == expected
-    assert tools._search_label({"terms": value}) == ", ".join(expected)
+    assert tool_spec.name_list(value) == expected
+    assert knowledge_tools.search_label({"terms": value}) == ", ".join(expected)
 
 
 def test_part_that_is_not_a_number_is_an_answer_not_a_crash():
-    result = asyncio.run(tools.run_get_document("doc", "перша", 100, []))
+    result = asyncio.run(knowledge_tools.run_get_document("doc", "перша", 100, []))
     assert "part" in result["error"]
 
 
 def members(args: dict) -> tuple[dict, AsyncMock]:
     query = AsyncMock(return_value={"count": 0})
     mongo = SimpleNamespace(query_members=query)
-    return asyncio.run(tools.run_query_members(mongo, args)), query
+    return asyncio.run(member_tools.run_query_members(mongo, args)), query
 
 
 def test_member_query_takes_only_declared_arguments():
@@ -73,8 +73,8 @@ async def _nobody():
 
 def test_all_namesakes_are_counted(monkeypatch):
     found = [{"first_name": "Тарас", "last_name": f"Зразок{n}"} for n in range(12)]
-    monkeypatch.setattr(tools, "_fresh_nick", AsyncMock(return_value={}))
+    monkeypatch.setattr(member_tools, "_fresh_nick", AsyncMock(return_value={}))
     mongo = SimpleNamespace(search_members=AsyncMock(return_value=found))
-    result = asyncio.run(tools.run_find_person(mongo, "Тарас"))
+    result = asyncio.run(member_tools.run_find_person(mongo, "Тарас"))
     assert (result["matched"], len(result["people"])) == (12, 5)
     assert "із 12" in result["note"]

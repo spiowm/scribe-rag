@@ -9,12 +9,12 @@
 import re
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.connectors.mongo import MongoConnector
+from src.dates import KYIV
 from src.ingestion.mail import message_url
 from src.ingestion.pipeline import MIN_DRIVE_CHARS
 from src.ingestion.schemas import GENERAL
@@ -24,7 +24,6 @@ from src.models.user import User
 from src.repository import access, mail
 from src.text import APOSTROPHES, drop_apostrophes
 
-KYIV = ZoneInfo("Europe/Kyiv")
 PERIOD = timedelta(days=7)
 # Понеділок, 10:00 за Києвом: листи про збори осередку виходять у неділю
 # ввечері, самі збори — у четвер.

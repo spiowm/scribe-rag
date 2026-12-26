@@ -34,16 +34,15 @@ from email.utils import parseaddr, parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import BinaryIO
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 from llama_index.core.schema import MetadataMode, TextNode
 
 from src.config import settings
+from src.dates import KYIV, local_time
 from src.ingestion.chunker import TOKENIZER, Chunker
 
 logger = logging.getLogger(__name__)
 
-KYIV = ZoneInfo("Europe/Kyiv")
 
 # `source_id` треду у видачі пошуку й у `get_document`.
 SOURCE_PREFIX = "mail:"
@@ -342,10 +341,6 @@ def message_url(message_id: str) -> str:
         f"https://groups.google.com/d/msgid/{settings.MAIL_GROUP}/"
         f"{quote(message_id, safe='')}"
     )
-
-
-def local_time(moment: datetime) -> str:
-    return moment.astimezone(KYIV).strftime("%Y-%m-%d %H:%M")
 
 
 def author(name: str, address: str) -> str:
