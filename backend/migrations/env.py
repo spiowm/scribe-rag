@@ -21,7 +21,8 @@ from src.models.setting import Setting  # noqa: F401
 from src.models.user import User  # noqa: F401
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.POSTGRES_URL)
+# `%` в ini-файлі — підстановка, а в URL — закодований символ пароля
+config.set_main_option("sqlalchemy.url", settings.POSTGRES_URL.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
