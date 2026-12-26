@@ -64,7 +64,7 @@ def test_date_and_scope_filter_every_query():
     repo = repo_returning()
     since = datetime(2026, 12, 16, tzinfo=UTC)
     asyncio.run(
-        repo.search("збори", [GENERAL, DRIVE], terms=["Шестак"], changed_after=since)
+        repo.search("збори", [GENERAL, DRIVE], terms=["Тестчук"], changed_after=since)
     )
     calls = repo.qdrant_client.query_points.await_args_list  # pyright: ignore[reportAttributeAccessIssue]
     assert len(calls) == 2

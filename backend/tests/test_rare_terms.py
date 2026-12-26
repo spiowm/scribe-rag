@@ -21,7 +21,7 @@ def test_rare_term_threshold_does_not_depend_on_limit():
     )
     for limit in (8, 25):
         asyncio.run(
-            repo.search("хто такий Шестак", [GENERAL], terms=["Шестак"], limit=limit)
+            repo.search("хто такий Тестчук", [GENERAL], terms=["Тестчук"], limit=limit)
         )
     # По два запити на виклик: векторний і з фільтром за назвою.
     assert repo.qdrant_client.query_points.await_count == 4

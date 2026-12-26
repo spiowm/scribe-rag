@@ -12,5 +12,5 @@ def test_apostrophe_inside_word():
 
 
 def test_other_terms_unchanged():
-    for term in ["Мінчак", "SoDeep", "BEST::HACKath0n", "EBEC2024", "17", "R&D"]:
+    for term in ["Прикладяк", "SoDeep", "BEST::HACKath0n", "EBEC2024", "17", "R&D"]:
         assert term_forms(term) == [term]

@@ -546,7 +546,7 @@ def test_logo_text_is_not_indexed_but_tables_and_notion_are(monkeypatch):
             "sheet": _book_text([("A", [["Стаття", "Сума"], ["їжа", "700"]], [])]),
         },
         "notion": {
-            "board": "### President\nАртем Беренда",
+            "board": "### President\nАртем Вигадко",
             "db:base": "Компанія — Статус: погоджено",
         },
     }

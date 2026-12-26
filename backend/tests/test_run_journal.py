@@ -70,7 +70,7 @@ def test_failing_tool_is_journaled_and_still_raises(monkeypatch):
     rag = object.__new__(chain_mod.RagChain)
     chain_mod.LAST_RUN.set({"steps": 1})
     with pytest.raises(RuntimeError):
-        call(rag, "find_person", name="Мінчак")
+        call(rag, "find_person", name="Прикладяк")
     (entry,) = chain_mod.current_run()["journal"]
     assert "qdrant лежить" in entry["error"] and "ms" in entry
 
@@ -85,9 +85,9 @@ def test_failed_call_can_be_repeated(monkeypatch):
     fake(monkeypatch, "find_person", flaky)
     rag = object.__new__(chain_mod.RagChain)
     chain_mod.LAST_RUN.set({"steps": 1})
-    assert "error" in call(rag, "find_person", name="Мінчак")
-    assert call(rag, "find_person", name="Мінчак") == {"results": []}
-    assert "note" in call(rag, "find_person", name="Мінчак")
+    assert "error" in call(rag, "find_person", name="Прикладяк")
+    assert call(rag, "find_person", name="Прикладяк") == {"results": []}
+    assert "note" in call(rag, "find_person", name="Прикладяк")
 
 
 def test_unknown_tool_is_journaled():

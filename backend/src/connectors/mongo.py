@@ -20,7 +20,7 @@ def _prefix_pattern(token: str) -> dict:
 
 
 def _name_part(doc: dict, field: str) -> str:
-    """Імʼя чи прізвище для порівняння: у довіднику трапляється «Мінчак »."""
+    """Імʼя чи прізвище для порівняння: у довіднику трапляється «Прикладяк »."""
     return drop_apostrophes(doc.get(field) or "").strip().lower()
 
 

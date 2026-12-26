@@ -58,13 +58,13 @@ def surname_forms(last_name: str) -> set[str]:
     if len(name) > 5 and re.search(r"(?:ий|ій|[сцз]ька)$", name):
         stem = name[:-1] if name.endswith("а") else name[:-2]
         forms = {stem + end for end in ADJECTIVE}
-        if name.endswith("ій"):  # Гордій: не прикметник, Гордія, Гордієм
+        if name.endswith("ій"):  # Чудій: не прикметник, Чудія, Чудієм
             forms |= {name[:-1] + end for end in MASCULINE if end}
         return forms
     if name[-1] in "ая":
         stem = name[:-1]
         forms = {stem + end for end in FEMININE}
-        if stem[-1] in SOFTENED:  # Лілека → Лілеці
+        if stem[-1] in SOFTENED:  # Вигадка → Вигадці
             forms.add(stem[:-1] + SOFTENED[stem[-1]] + "і")
         return forms
     if name[-1] == "о":
