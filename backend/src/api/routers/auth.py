@@ -34,32 +34,39 @@ async def link(
     mongo: MongoConnector = Depends(get_mongo),
     db: AsyncSession = Depends(get_db),
 ):
-    existing_user = await users.get_user_by_telegram_id(db, body.telegram_id)
-    if existing_user:
-        await users.refresh_username(db, existing_user, body.telegram_username or "")
-        return existing_user
+    """Прив'язує акаунт до члена за номером.
 
-    normalized_phone = "0" + re.sub(r"\D", "", body.phone)[-9:]
-    member = await mongo.find_member_by_phone(normalized_phone)
+    Підтверджений номер важить більше за попередню прив'язку: її міг дати нік,
+    що перейшов до іншої людини, а номер у довіднику міг змінитись.
+    """
+    phone = "0" + re.sub(r"\D", "", body.phone)[-9:]
+    member = await mongo.find_member_by_phone(phone)
     if member is None:
         raise HTTPException(403, "not_a_member")
 
-    user = User(
-        telegram_id=body.telegram_id,
-        telegram_username=body.telegram_username,
-        first_name=member.get("first_name"),
-        last_name=member.get("last_name"),
-        phone_number=normalized_phone,
-    )
-
-    user = await users.create_user(db, user)
-
+    user = await users.get_user_by_telegram_id(db, body.telegram_id)
+    if user is None:
+        user = User(telegram_id=body.telegram_id)
+        db.add(user)
+    user.telegram_username = body.telegram_username or ""
+    user.first_name = member.get("first_name") or ""
+    user.last_name = member.get("last_name") or ""
+    user.phone_number = phone
+    user.linked_via = "phone"
+    await db.commit()
     return user
 
 
 @router.post("/me", response_model=UserResponse)
-async def me(user: User = Depends(get_user)):
-    """Чи має цей telegram_id доступ. Кого немає в довіднику — get_user дає 403."""
+async def me(
+    user: User = Depends(get_user), mongo: MongoConnector = Depends(get_mongo)
+):
+    """Чи має цей telegram_id доступ; ні — 403, і бот просить номер.
+
+    Прив'язаного номера вже може не бути в довіднику: людина його змінила.
+    """
+    if await mongo.find_member_by_phone(user.phone_number) is None:
+        raise HTTPException(403, "not_linked")
     return user
 
 
