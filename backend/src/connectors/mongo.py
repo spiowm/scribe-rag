@@ -11,8 +11,6 @@ from src.text import (
     optional_apostrophe_regex,
 )
 
-STATES = ("Active", "Inactive")
-STATUSES = ("Observer", "Baby", "Full", "Alumni")
 POSITION_WORD = re.compile(r"\w+")
 
 
@@ -122,9 +120,6 @@ class MongoConnector:
         self._members = self._client[db_name][collection_name]
         # Журнал інфобук-бота: хто з яким ніком ним користувався
         self._infobook_log = self._client[db_name]["search_logs"]
-
-    async def ping(self) -> int:
-        return await self._members.count_documents({})
 
     async def find_member_by_phone(self, phone: str) -> dict | None:
         return await self._members.find_one({"phone_number": phone})
@@ -308,16 +303,15 @@ class MongoConnector:
         state: str | None = None,
         family: str | None = None,
         mentor: str | None = None,
-        board: bool | None = None,
-        joined_from: str | None = None,
-        joined_to: str | None = None,
+        joined_from: datetime | None = None,
+        joined_before: datetime | None = None,
         group_by: str | None = None,
         limit: int = 40,
     ) -> dict:
         """Рахує й перелічує членів за фільтрами.
 
-        Завжди вертає count, а імена — лише коли їх мало: 400+ бейбіків
-        у відповідь моделі не потрібні, вони лише зʼїдять контекст.
+        Завжди вертає count, а імена — лише коли їх не більше за `limit`: сотні
+        карток лише з'їли б контекст.
         """
         query: dict = {}
         if status:
@@ -347,12 +341,11 @@ class MongoConnector:
             exact = [r for r in rows if r[1] in tokens]
             rows = exact or [r for r in rows if any(r[1].startswith(t) for t in tokens)]
             if len(rows) > 1:
-                # «Микола Лев» проти «Софія Лев» — доуточнюємо іменем
+                # однофамільців розрізняє ім'я
                 by_first = [r for r in rows if any(r[2].startswith(t) for t in tokens)]
                 if by_first:
                     rows = by_first
 
-            # distinct віддасть лише ті імена, що справді стоять у mentor_name
             actual = sorted(
                 await self._members.distinct(
                     "mentor_name", {"mentor_name": {"$in": [r[0] for r in rows]}}
@@ -365,28 +358,19 @@ class MongoConnector:
                 return {"ambiguous_mentor": actual}
             mentor_resolved = actual[0]
             query["mentor_name"] = mentor_resolved
-        if board is True:
-            query["board"] = {"$nin": ["", None]}
-        elif board is False:
-            query["board"] = {"$in": ["", None]}
-        if joined_from or joined_to:
-            span: dict = {}
-            if joined_from:
-                span["$gte"] = datetime.fromisoformat(joined_from)
-            if joined_to:
-                span["$lte"] = datetime.fromisoformat(joined_to)
+        span = {"$gte": joined_from, "$lt": joined_before}
+        if span := {op: moment for op, moment in span.items() if moment}:
             query["member_since"] = span
 
         count = await self._members.count_documents(query)
         result: dict = {"count": count}
         if mentor_resolved:
             result["mentor_resolved"] = mentor_resolved
+        if family and not count:
+            result["families"] = await self._members.distinct("family")
 
         if group_by:
-            # «хвиля набору» — це точна дата вступу: 739 людей на 87 дат
-            field = {"wave": "member_since", "mentor": "mentor_name"}.get(
-                group_by, group_by
-            )
+            field = "mentor_name" if group_by == "mentor" else group_by
             groups = [
                 g
                 async for g in await self._members.aggregate(
@@ -400,12 +384,7 @@ class MongoConnector:
             ]
 
             result["groups"] = [
-                {
-                    "value": g["_id"].date().isoformat()
-                    if isinstance(g["_id"], datetime)
-                    else g["_id"],
-                    "count": g["n"],
-                }
+                {"value": g["_id"], "count": g["n"]}
                 for g in groups
                 if g["_id"] not in (None, "")
             ]

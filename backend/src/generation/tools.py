@@ -118,9 +118,7 @@ QUERY_MEMBERS_TOOL = types.Tool(
             name="query_members",
             description=(
                 "Рахує й перелічує членів осередку за довідником. Єдине джерело "
-                "чисел про склад: у текстах їх немає, тому пошук їх не знайде — "
-                "заміряно, що на «скільки фулів», «скільки активних», «скільки "
-                "алюмні» без цієї тулзи відповіді були неправильні або відмовні.\n"
+                "чисел про склад: у текстах їх немає, тому пошук їх не знайде.\n"
                 "**Обовʼязково** для: «скільки в нас X», «хто має статус X», "
                 "«скільки людей у родині X», «чиї діти», «хто з менторів має "
                 "найбільше дітей», «хто з набору X».\n"
@@ -164,15 +162,14 @@ QUERY_MEMBERS_TOOL = types.Tool(
                     "mentor": types.Schema(
                         type=types.Type.STRING,
                         description=(
-                            "Ментор (ангел). Достатньо прізвища — воно однозначне "
-                            "для 138 менторів із 142. Порядок слів і прізвиська "
-                            "теж розпізнаються."
+                            "Ментор (ангел). Зазвичай достатньо прізвища; порядок "
+                            "слів і прізвиська теж розпізнаються."
                         ),
                     ),
                     "joined_from": types.Schema(
                         type=types.Type.STRING,
                         description=(
-                            "Вступили не раніше цієї дати, ISO `2024-03-01`. "
+                            "Вступили не раніше: `2024`, `2024-03` чи `2024-03-01`. "
                             "Разом із `joined_to` дає набір: люди одної хвилі "
                             "мають ОДНАКОВУ дату вступу, тож «весна 2024» — це "
                             "діапазон лютий-квітень 2024, «осінь24» — "
@@ -181,7 +178,7 @@ QUERY_MEMBERS_TOOL = types.Tool(
                     ),
                     "joined_to": types.Schema(
                         type=types.Type.STRING,
-                        description="Вступили не пізніше цієї дати, ISO.",
+                        description="Вступили не пізніше, у тому ж форматі.",
                     ),
                     "group_by": types.Schema(
                         type=types.Type.STRING,
@@ -451,6 +448,14 @@ async def run_changed_documents(since: datetime, limit: int, scopes: list[str]) 
     return {"total": total, "results": results}
 
 
+def name_list(value: Any) -> list[str]:
+    """`terms` від моделі: замість списку буває один рядок, а в списку — числа."""
+    if value is None:
+        return []
+    items = value if isinstance(value, list | tuple) else [value]
+    return [str(item) for item in items if str(item).strip()]
+
+
 def _edited(value: str) -> str:
     """Час правки за Києвом: у джерел він в UTC, і пізній вечір став би
     попереднім днем."""
@@ -465,7 +470,7 @@ async def run_search(
 ) -> dict:
     """Виконує пошук і готує результат для моделі; з `changed_after` і без
     запиту — перелік змінених документів."""
-    terms = [str(t) for t in args.get("terms") or [] if str(t).strip()]
+    terms = name_list(args.get("terms"))
     query = str(args.get("query") or "").strip() or " ".join(terms)
     try:
         since = period_edge(args.get("changed_after"), end=False)
@@ -722,7 +727,7 @@ async def run_search_mail(
 ) -> dict:
     """Листи розсилки: пошук за запитом у Qdrant або перелік за період з Postgres."""
     query = str(args.get("query") or "").strip()
-    terms = [str(t) for t in args.get("terms") or [] if str(t).strip()]
+    terms = name_list(args.get("terms"))
     try:
         since = period_edge(args.get("date_from"), end=False)
         until = period_edge(args.get("date_to"), end=True)
@@ -800,12 +805,16 @@ async def _mail_thread(db: AsyncSession, thread_id: str) -> MailThread | None:
 
 
 async def run_get_document(
-    source_id: str, part: int, part_chars: int, scopes: list[str]
+    source_id: str, part: Any, part_chars: int, scopes: list[str]
 ) -> dict:
     """Віддає повний текст документа — той самий, що пішов у чанкер.
 
     Тред розсилки бачать усі, тож `scopes` його не стосуються.
     """
+    try:
+        part = int(part or 1)
+    except (TypeError, ValueError):
+        return {"error": "part — ціле число від 1"}
     try:
         async with async_session_maker() as db:
             doc: Any
@@ -849,11 +858,27 @@ async def run_get_document(
     return result
 
 
-async def run_query_members(mongo: MongoConnector, **kwargs) -> dict:
-    """Підрахунки по довіднику. Порожні аргументи не передаємо далі."""
-    args = {k: v for k, v in kwargs.items() if v not in (None, "")}
+MEMBER_FILTERS = ("status", "state", "family", "mentor")
+
+
+async def run_query_members(mongo: MongoConnector, args: dict) -> dict:
+    """Підрахунки по довіднику.
+
+    Береться лише те, що є в декларації: MCP-клієнт може надіслати будь-що.
+    """
+    args = {k: v for k, v in args.items() if v not in (None, "")}
+    query = {k: str(args[k]) for k in MEMBER_FILTERS if k in args}
+    if group_by := args.get("group_by"):
+        if group_by not in MEMBER_FILTERS:
+            return {"error": f"group_by — одне з: {', '.join(MEMBER_FILTERS)}"}
+        query["group_by"] = group_by
     try:
-        result = await mongo.query_members(**args)
+        query["joined_from"] = period_edge(args.get("joined_from"), end=False)
+        query["joined_before"] = period_edge(args.get("joined_to"), end=True)
+    except ValueError as exc:
+        return {"error": str(exc)}
+    try:
+        result = await mongo.query_members(**query)
     except Exception:
         logger.exception("tool query_members failed: %r", args)
         return {"error": "довідник членів тимчасово недоступний"}
@@ -939,7 +964,7 @@ def _members_label(args: dict) -> str:
 
 def _search_label(args: dict) -> str:
     """«Запит», «запит (зміни з 2026-12-16)» чи «зміни з 2026-12-16»."""
-    what = args.get("query") or ", ".join(args.get("terms") or [])
+    what = args.get("query") or ", ".join(name_list(args.get("terms")))
     if not (since := args.get("changed_after")):
         return what
     return f"{what} (зміни з {since})" if what else f"зміни з {since}"
@@ -948,7 +973,7 @@ def _search_label(args: dict) -> str:
 def _mail_label(args: dict) -> str:
     """«Запит (2019 — …)», «листи 2025-03 — 2025-03» чи «найновіші листи»,
     з «, с. 2» для наступних сторінок."""
-    what = args.get("query") or ", ".join(args.get("terms") or [])
+    what = args.get("query") or ", ".join(name_list(args.get("terms")))
     since, until = args.get("date_from"), args.get("date_to")
     when = f"{since or '…'} — {until or '…'}" if since or until else ""
     if what:
@@ -1011,7 +1036,7 @@ TOOLS = _by_name(
         # документ читається з Postgres, залежності тут не потрібні
         run=lambda _deps, args, limits, scopes: run_get_document(
             args.get("source_id", ""),
-            int(args.get("part") or 1),
+            args.get("part"),
             limits.document_part,
             scopes,
         ),
@@ -1021,7 +1046,7 @@ TOOLS = _by_name(
     ToolSpec(
         declaration=QUERY_MEMBERS_TOOL,
         run=lambda deps, args, _limits, _scopes: run_query_members(
-            deps.mongo, **args
+            deps.mongo, args
         ),
         label="Перегляд інфобука",
         icon="📊",
