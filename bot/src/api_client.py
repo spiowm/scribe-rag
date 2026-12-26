@@ -7,8 +7,6 @@ import httpx
 from src.config import settings
 
 from src.schemas import (
-    ChatRequest,
-    ChatResponse,
     DocumentSearchResponse,
     LinkRequest,
     StickerSearchResponse,
@@ -212,16 +210,6 @@ class ApiClient:
             async for line in resp.aiter_lines():
                 if line.strip():
                     yield json.loads(line)
-
-    async def chat(self, message: str, telegram_id: int) -> str | None:
-        request = ChatRequest(telegram_id=telegram_id, message=message)
-        response = await self._client.post("/chat/", json=request.model_dump())
-        if response.status_code == 403:
-            return None
-        response.raise_for_status()
-        data = ChatResponse.model_validate(response.json())
-
-        return data.reply
 
     async def search_stickers(
         self,
