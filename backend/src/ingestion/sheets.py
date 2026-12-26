@@ -21,25 +21,8 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.worksheet.worksheet import Worksheet
 
-from src.ingestion.sheet_colors import colored_lines
+from src.ingestion.sheet_colors import DAY_NAMES, MAX_ROWS, colored_lines
 
-MAX_ROWS = 400  # аркуш довший за це — форма на сотні відповідей, хвіст позначається
-DAYS = {
-    "ПН",
-    "ВТ",
-    "СР",
-    "ЧТ",
-    "ПТ",
-    "СБ",
-    "НД",
-    "MON",
-    "TUE",
-    "WED",
-    "THU",
-    "FRI",
-    "SAT",
-    "SUN",
-}
 HEAD = "## Аркуш"
 # Менша таблиця йде у вектор цілою: опис її не скоротив би.
 SMALL = 1500
@@ -122,7 +105,7 @@ def read_sheet(values: Iterable[Sequence]) -> dict | None:
         buckets: dict[str, list[str]] = {}
         for r in body:
             for i, v in enumerate(r):
-                if not v or v.upper() in DAYS or _number(v):
+                if not v or v.upper() in DAY_NAMES or _number(v):
                     continue
                 col = labels[i] if i < len(labels) and labels[i] else "(без мітки)"
                 if v not in buckets.setdefault(col, []):
