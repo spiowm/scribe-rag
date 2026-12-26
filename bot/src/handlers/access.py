@@ -75,7 +75,7 @@ def render(data: dict) -> str:
         people = sum(not is_group(p) for p in d["principals"])
         drive_rows.append(
             [
-                d["name"].removeprefix("BEST Lviv - "),
+                d["name"],
                 ", ".join(names) or "лише спільні",
                 str(people) if people else "—",
             ]
@@ -148,7 +148,7 @@ async def on_refresh(callback: types.CallbackQuery, api_client: ApiClient):
 
 def render_import(data: dict) -> str:
     skipped = ", ".join(f"{k}: {v}" for k, v in data["skipped"].items())
-    drives = ", ".join(d.removeprefix("BEST Lviv - ") for d in data["drives"])
+    drives = ", ".join(data["drives"])
     lines = [
         f"✅ <b>{html.escape(_short(data['group']))}</b>: {data['members']} учасників",
         f"Диски: {html.escape(drives)}",

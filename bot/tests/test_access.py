@@ -17,7 +17,7 @@ def ago(days: int) -> str:
 
 
 def drive(name: str, *principals: str) -> dict:
-    return {"id": name, "name": f"BEST Lviv - {name}", "principals": list(principals)}
+    return {"id": name, "name": name, "principals": list(principals)}
 
 
 DATA = {

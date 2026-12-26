@@ -227,7 +227,8 @@ async def overview(db: AsyncSession) -> dict:
     }
     return {
         "drives": [
-            {"id": d.id, "name": d.name, "principals": d.principals} for d in drives
+            {"id": d.id, "name": drive_label(d.name), "principals": d.principals}
+            for d in drives
         ],
         "refreshed_at": max((d.refreshed_at for d in drives), default=None),
         "groups": {
