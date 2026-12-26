@@ -10,7 +10,7 @@ from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 from src.api_client import ApiClient
 from src.config import settings
 from src.handlers.card import PENDING, PREFIX, ask_about_card
-from src.handlers.onboarding import help_text, starter_kb
+from src.handlers.onboarding import OWNER, help_text, starter_kb
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -109,14 +109,14 @@ async def cmd_start(message: types.Message, api_client: ApiClient, bot: Bot):
             message.from_user.id, message.from_user.username or ""
         )
     except httpx.HTTPError:
-        user = None  # бекенд недоступний: показуємо кнопку, прив'язка сама скаже, що не так
+        user = None  # прив'язка за кнопкою сама скаже, що не так
     if user is not None:
         hello = f"З поверненням, {html.escape(user.first_name)}!"
         if user.is_new:
             # Хибно впізнати можна, якщо нік у довіднику вже належить іншому.
             hello = (
                 f"Привіт, {html.escape(user.first_name)}! Знаю тебе з інфобуку, "
-                "тож доступ уже відкрито. Якщо це не ти, напиши @spiowm."
+                f"тож доступ уже відкрито. Якщо це не ти, напиши {OWNER}."
             )
         await message.reply(
             f"{hello}\n\n"

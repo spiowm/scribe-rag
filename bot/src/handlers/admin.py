@@ -8,6 +8,7 @@ from aiogram.filters import Command, CommandObject
 
 from src.api_client import ApiClient
 from src.config import settings
+from src.handlers.rating import MARKS
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +21,6 @@ SOURCES = {"notion": "Notion", "gdrive": "Drive"}
 # Вікна квоти agy, як їх називає `/usage`.
 WINDOWS = {"5h": "5 год", "weekly": "тиждень"}
 
-MARKS = {1: "👍", -1: "👎"}
 # Скільки символів питання й відповіді лізе в рядок зведення.
 QUESTION_HEAD, ANSWER_HEAD = 70, 90
 # Скільки людей із застарілим ніком показати: решта не влізла б у повідомлення.
@@ -259,7 +259,7 @@ async def cmd_autosync(
     arg = (command.args or "").strip().lower()
     if not arg:
         data = await api_client.admin_call("autosync", message.from_user.id)
-    elif arg in ("off", "0") or (arg.isdigit() and 0 < int(arg) <= 24 * 30):
+    elif arg in ("off", "0") or arg.isdigit():
         hours = 0 if arg == "off" else int(arg)
         data = await api_client.admin_call(
             "autosync/set", message.from_user.id, hours=hours
