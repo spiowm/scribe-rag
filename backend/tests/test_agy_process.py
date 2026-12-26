@@ -6,7 +6,7 @@ import pytest
 
 from src.generation.agy_process import DENY, AgyError, AgyProcess, write_settings
 
-# Те, що agy 1.2.10 друкує без логіну (заміряно в контейнері 08.11).
+# Те, що agy 1.2.10 друкує без логіну.
 NOT_SIGNED_IN = {
     "event": "result",
     "result": {

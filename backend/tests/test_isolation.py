@@ -224,8 +224,8 @@ def test_full_index_preserves_paused_point_ids_in_new_collection(repo, monkeypat
             assert new_points[key][0] == payload
             assert new_points[key][1] == pytest.approx(vector)
 
-        # Searching the post-swap collection with active scopes still hides
-        # the retained paused vectors.
+        # Після підміни колекції пошук за активними scope так само не бачить
+        # фрагментів диска на паузі.
         hits = await repo.search(SECRET, [GENERAL])
         assert hits and scopes_of(hits) == {GENERAL}
 

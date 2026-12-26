@@ -22,7 +22,7 @@ def presigned_get(key: str, expires: int = 120) -> str:
     date = now.strftime("%Y%m%d")
     scope = f"{date}/auto/s3/aws4_request"
 
-    # Порядок параметрів алфавітний — його ж і підписуємо.
+    # Параметри в алфавітному порядку: у ньому ж вони йдуть у підпис.
     query = urllib.parse.urlencode(
         {
             "X-Amz-Algorithm": "AWS4-HMAC-SHA256",

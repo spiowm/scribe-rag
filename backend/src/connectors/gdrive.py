@@ -305,7 +305,7 @@ class GDriveConnector:
         """
         files: list[dict] = []
         shortcut_files: list[tuple[dict, str]] = []
-        # тягнемо за собою шлях папок: три SAAR.pdf розрізняються лише ним
+        # Разом із текою йде її шлях: три SAAR.pdf розрізняються лише ним.
         level = await self._shortcut_folders(roots, paused_drives)
         seen: set[str] = {fid for fid, _ in level}
 

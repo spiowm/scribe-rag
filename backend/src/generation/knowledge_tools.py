@@ -231,8 +231,7 @@ async def run_search(
             "url": h.chunk.url,
             "text": absolute_notion_links(h.chunk.text),
         }
-        # шлях є лише в файлів з Drive; у Notion його поки немає, і порожнє
-        # поле в кожному з 25 фрагментів — це зайвий шум у контексті
+        # порожнє поле в кожному з 25 фрагментів — зайвий шум у контексті
         if h.chunk.path:
             item["path"] = h.chunk.path
         if h.chunk.section:

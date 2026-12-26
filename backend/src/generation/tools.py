@@ -21,7 +21,7 @@ from src.generation.tool_spec import ToolSpec
 
 
 def _by_name(*specs: ToolSpec) -> dict[str, ToolSpec]:
-    """Ключ беремо з декларації, щоб реєстр не розійшовся з тим, що бачить модель."""
+    """Ключ — з декларації, щоб реєстр не розійшовся з тим, що бачить модель."""
     registry: dict[str, ToolSpec] = {}
     for spec in specs:
         for decl in spec.declaration.function_declarations or []:
@@ -88,5 +88,4 @@ TOOLS = _by_name(
     ),
 )
 
-# Те, що йде в модель: порядок збережено, бо dict пам'ятає порядок вставки.
 DECLARATIONS = [spec.declaration for spec in TOOLS.values()]

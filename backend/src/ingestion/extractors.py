@@ -152,11 +152,10 @@ def doc_text(blob: bytes) -> tuple[str, int]:
 # Записи потоку `PowerPoint Document` ([MS-PPT] 2.3.1): тип і довжина вмісту.
 _PPT_TEXT_CHARS = 0x0FA0  # TextCharsAtom, UTF-16LE
 _PPT_TEXT_BYTES = 0x0FA8  # TextBytesAtom, байт = символ U+0000–U+00FF
-# Шаблони з текстом-заглушкою («Click to edit Master text styles», «Образец
-# текста»): шаблон слайдів, шаблон роздруківки й шаблон нотаток — останній
-# той самий NotesContainer, що й нотатки слайда, але NotesAtom у нього
-# посилається не на слайд: 0 за специфікацією, а у файлах на дисках — на
-# ідентифікатор шаблону (від 0x80000000, як в обох .ppt вибірки).
+# Шаблони з текстом-заглушкою («Click to edit Master text styles»): слайдів,
+# роздруківки й нотаток. Останній — той самий NotesContainer, що й нотатки
+# слайда, але NotesAtom посилається не на слайд: 0 за специфікацією, а в
+# справжніх файлах — на ідентифікатор шаблону (від 0x80000000).
 _PPT_MASTERS = {0x03F8, 0x0FC9}
 _PPT_NOTES, _PPT_NOTES_ATOM, _PPT_MASTER_ID = 0x03F0, 0x03F1, 0x80000000
 
@@ -174,7 +173,7 @@ def _ppt_records(data: bytes, start: int, end: int, parts: list[str]) -> bool:
     """Тексти записів у [start, end) → `parts`. False — записи не вкладаються в межі.
 
     Ознака контейнера (молодші 4 біти = 0xF) буває й у записів, усередині яких
-    не записи, а дані (RoundTrip-атоми з OOXML у презентації EJF 2010): такий
+    не записи, а дані (RoundTrip-атоми з OOXML): такий
     «контейнер» не вкладається у власні межі, і його тексти відкидаються цілими.
     """
     i = start
@@ -197,10 +196,10 @@ def _ppt_records(data: bytes, start: int, end: int, parts: list[str]) -> bool:
 def ppt_text(blob: bytes) -> tuple[str, int]:
     """Стара PowerPoint (.ppt): текст слайдів і нотаток з потоку `PowerPoint Document`.
 
-    Готового легкого читача немає: catppt (пакет catdoc) на презентації BTW 2013
-    віддав лише «Office-téma». Формат простий — записи з заголовком 8 байт,
-    контейнери містять записи, шаблони пропускаються цілими. Сторінок нуль:
-    Gemini .ppt не приймає, OCR тут не застосовний.
+    Готового легкого читача немає: catppt (пакет catdoc) губить текст. Формат
+    простий — записи з заголовком 8 байт, контейнери містять записи, шаблони
+    пропускаються цілими. Сторінок нуль: Gemini .ppt не приймає, OCR тут не
+    застосовний.
     """
     with olefile.OleFileIO(io.BytesIO(blob)) as ole:
         data = ole.openstream("PowerPoint Document").read()
@@ -229,9 +228,8 @@ async def gemini_text(
     resp = await client.aio.models.generate_content(
         model=model,
         contents=[types.Part.from_bytes(data=blob, mime_type=mime), EXTRACTION_PROMPT],
-        # Переписати текст зі сторінки роздумів не потребує, а платилось саме за
-        # них: на 16 сторінках $0.00156/стор без обмеження проти $0.00070 з LOW,
-        # той самий текст (схожість 0.96–1.00). MINIMAL Flash не приймає (400).
+        # Без обмеження роздуми коштують удвічі дорожче, а текст той самий.
+        # MINIMAL Flash не приймає (400).
         config=types.GenerateContentConfig(
             thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW)
         ),

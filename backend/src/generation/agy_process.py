@@ -6,10 +6,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 # Вбудовані інструменти agy, які боту не потрібні: shell, файли, читання й
-# виконання URL. Headless-режим 1.2.10 і так їх відхиляє, а явні правила не
-# залежать від дефолту версії. Правил для search_web у 1.2.10 немає: формат
-# дозволяє лише command, read_file, write_file, read_url, mcp, execute_url і
-# unsandboxed (перевірено 23.11.2026).
+# виконання URL. Headless-режим і так їх відхиляє, а явні правила не залежать
+# від дефолту версії. Правила для search_web формат agy 1.2.10 не має.
 DENY = ("command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)")
 
 
@@ -115,7 +113,7 @@ class AgyProcess:
         self.last_structured: object = None  # щоб розпізнати застарілий вивід
 
     async def _read_event(self, timeout: float) -> dict:
-        """Читає з виходу agy наступу подію -- один рядок JSON"""
+        """Наступна подія з виходу agy — один рядок JSON."""
         proc = self.proc
         if proc is None or proc.stdout is None or proc.stderr is None:
             raise AgyError("agy is not running")
@@ -132,7 +130,7 @@ class AgyProcess:
             try:
                 return json.loads(raw)
             except json.JSONDecodeError:
-                continue  # рядок не JSON (якесь попередження) — пропускаємо
+                continue  # рядок не JSON (якесь попередження) пропускається
 
     async def start(self) -> None:
         """Запускає agy й чекає першої події — init."""

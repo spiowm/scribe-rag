@@ -155,7 +155,7 @@ def test_same_tool_call_twice_is_answered_from_memory(monkeypatch):
 
 def test_shortcut_to_closed_drive_keeps_the_target_drive_scope(one_drive):
     """Ярлик на файл Boards, що лежить на BTW, не відкриває його тим, хто бачить BTW
-    (рев'ю 08.11: бюджети Boards ярликами на Leisure events)."""
+    (бюджети Boards лежать ярликами на Leisure events)."""
     out = targets(FakeDrive([], [f("budget", "LG", drive=BOARDS), f("own", drive=BTW)]))
     assert {x["id"]: x["scope"] for x in out} == {"budget": BOARDS, "own": BTW}
 
@@ -234,7 +234,7 @@ def test_nfd_names_become_nfc():
 
 def test_sheet_summary_built_at_index_from_text(monkeypatch):
     """Опис аркушів рахується в index() з тексту, назви й шляху: зміна формату
-    доходить через `full` без повторного видобутку (рев'ю 09.11, 1.3)."""
+    доходить через `full` без повторного видобутку."""
     from src.models.document import Document
 
     text = "## Аркуш «Бюджет» · рядків: 80 · колонки: Стаття, Сума\n" + "\n".join(
@@ -282,7 +282,7 @@ def test_sheet_summary_built_at_index_from_text(monkeypatch):
 def test_file_moved_inside_drive_gets_new_path_without_rereading(
     one_drive, monkeypatch
 ):
-    """Переміщення між теками `modifiedTime` не міняє (рев'ю 09.11, 1.7)."""
+    """Переміщення між теками `modifiedTime` не міняє."""
     saved = {}
 
     async def meta(db, source):

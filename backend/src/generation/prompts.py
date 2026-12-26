@@ -294,9 +294,8 @@ def user_context(member: dict | None) -> str:
         rows.append(f"- Поточні посади (за інфобуком): {'; '.join(current)}")
     past = member.get("past_positions") or []
     if past:
-        # Посади йдуть хронологічно, і бордівська зазвичай наприкінці: заміряно,
-        # у перших шести вона лише в 11 людей із 27, в останніх — у 21. Тому
-        # бордівські показуємо завжди, а решту місць віддаємо найсвіжішим.
+        # Посади йдуть хронологічно, а місць шість: бордівські показуються завжди,
+        # решта — найсвіжіші.
         board_kw = ("president", "treasurer", "secretary", "vp4")
         board = [x for x in past if any(k in vp_short(x).lower() for k in board_kw)]
         recent = [x for x in reversed(past) if x not in board]
