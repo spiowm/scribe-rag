@@ -516,7 +516,7 @@ def _partial_match_note(name: str, people: list[dict]) -> str | None:
     Татарчинський існує, і добудовувала спорідненість («його брат Тарас»).
     """
     asked = [w.lower() for w in re.findall(r"\w{3,}", drop_apostrophes(name))]
-    if len(asked) < 2:
+    if len(asked) < 2 or telegram_nick(name):
         return None
     for person in people:
         full = f"{person.get('first_name', '')} {person.get('last_name', '')}"
@@ -562,19 +562,24 @@ async def _fresh_nick(member: dict) -> dict:
     }
 
 
+# Скільки збігів віддавати; скільки їх усього — у `matched`.
+PEOPLE_SHOWN = 5
+
+
 async def run_find_person(mongo: MongoConnector, name: str) -> dict:
     """Шукає людину в інфобуці"""
     try:
         docs = await mongo.search_members(name)
         if not docs:
             docs = await _member_by_fresh_nick(mongo, name)
+        matched, docs = len(docs), docs[:PEOPLE_SHOWN]
         if docs:
             docs[0] = {**docs[0], **await _fresh_nick(docs[0])}
     except Exception:
         logger.exception("tool find_person failed: %r", name)
         return {"error": "довідник членів тимчасово недоступний"}
 
-    logger.info("tool find_person: %r -> %d осіб", name, len(docs))
+    logger.info("tool find_person: %r -> %d осіб", name, matched)
     if not docs:
         return {"people": [], "matched": 0}
 
@@ -590,16 +595,22 @@ async def run_find_person(mongo: MongoConnector, name: str) -> dict:
             if k not in HIDDEN
         }
 
-    # Повний профіль лише найкращому збігу. Решта — коротко, бо їх достатньо,
-    # щоб перепитати «кого саме», а пʼять повних профілів це ~1250 токенів
-    # на один виклик: заміряно 12 тисяч на одинадцять викликів підряд.
+    # Повний профіль лише найкращому збігу: щоб перепитати «кого саме», решті
+    # досить короткого.
     SHORT = ("first_name", "last_name", "status", "state", "family", "member_since")
     people = [serialize(docs[0])] + [
         serialize({k: v for k, v in d.items() if k in SHORT}) for d in docs[1:]
     ]
-    result = {"people": people, "matched": len(docs)}
+    result = {"people": people, "matched": matched}
+    notes = []
     if note := _partial_match_note(name, people):
-        result["note"] = note
+        notes.append(note)
+    if matched > len(people):
+        notes.append(
+            f"Показано {len(people)} із {matched}: попроси уточнити імʼя чи прізвище."
+        )
+    if notes:
+        result["note"] = " ".join(notes)
     return result
 
 

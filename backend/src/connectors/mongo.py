@@ -175,16 +175,14 @@ class MongoConnector:
             },
         ).to_list(None)
 
-    async def search_members(self, name: str, limit: int = 5) -> list[dict]:
-        """Шукає членів за фрагментом імені або за ніком Telegram.
-        Повертає до limit найкращих збігів"""
-
+    async def search_members(self, name: str) -> list[dict]:
+        """Члени за фрагментом імені або за ніком Telegram, найкращі збіги перші."""
         if nick := telegram_nick(name):
             # імена в довіднику майже всі кирилицею, тож латинське слово — це нік
             exact = {"$regex": f"^{re.escape(nick)}$", "$options": "i"}
             found = await self._members.find(
                 {"telegram_username": exact}, {"_id": 0}
-            ).to_list(limit)
+            ).to_list(None)
             if found:
                 return found
 
@@ -201,7 +199,7 @@ class MongoConnector:
 
         docs = [d async for d in self._members.find({"$or": conditions}, {"_id": 0})]
         docs.sort(key=lambda d: _match_score(d, tokens), reverse=True)
-        return docs[:limit]
+        return docs
 
     async def find_by_position(self, position: str, limit: int = 40) -> dict:
         """Шукає людей за посадою й вертає ті рядки посад, що збіглися.
@@ -342,9 +340,10 @@ class MongoConnector:
                     _name_part(c, "last_name"),
                     _name_part(c, "first_name"),
                 )
-                for c in await self.search_members(mentor, limit=5)
+                for c in (await self.search_members(mentor))[:5]
             ]
-            # Точне прізвище важливіше за префікс: інакше «Лев» тягне «Левчишин».
+            # Точне прізвище важливіше за префікс: інакше коротке прізвище
+            # тягне всі, що з нього починаються.
             exact = [r for r in rows if r[1] in tokens]
             rows = exact or [r for r in rows if any(r[1].startswith(t) for t in tokens)]
             if len(rows) > 1:
