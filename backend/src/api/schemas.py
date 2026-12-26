@@ -28,10 +28,6 @@ class CardRequest(BaseModel):
     key: str
 
 
-class ChatResponse(BaseModel):
-    reply: str
-
-
 class RateRequest(BaseModel):
     telegram_id: int
     message_id: int
