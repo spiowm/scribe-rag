@@ -3,6 +3,7 @@ import re
 import struct
 import subprocess
 import threading
+from collections.abc import Iterator
 
 import docx
 import olefile
@@ -11,9 +12,10 @@ from docx.table import Table as DocxTable
 from google import genai
 from google.genai import types
 from pptx import Presentation
+from pptx.shapes.group import GroupShape
 from striprtf.striprtf import rtf_to_text
 
-_PDFIUM_LOCK = threading.Lock()
+_PDFIUM_LOCK = threading.Lock()  # pdfium не потокобезпечний
 _BASE64_IMG = re.compile(r"data:[^;]+;base64,[A-Za-z0-9+/=]+")
 
 
@@ -45,6 +47,15 @@ def markdown_text(blob: bytes) -> tuple[str, int]:
     return text.strip(), 0
 
 
+def _shapes(shapes) -> Iterator:
+    """Фігури слайда разом із вкладеними в групи."""
+    for shape in shapes:
+        if isinstance(shape, GroupShape):
+            yield from _shapes(shape.shapes)
+        else:
+            yield shape
+
+
 def pptx_text(blob: bytes) -> tuple[str, int]:
     """Текст і кількість слайдів."""
     prs = Presentation(io.BytesIO(blob))
@@ -52,7 +63,7 @@ def pptx_text(blob: bytes) -> tuple[str, int]:
 
     for i, slide in enumerate(prs.slides, 1):
         parts: list[str] = []
-        for shape in slide.shapes:
+        for shape in _shapes(slide.shapes):
             if shape.has_text_frame:
                 tf = getattr(shape, "text_frame", None)
                 if tf and tf.text.strip():
