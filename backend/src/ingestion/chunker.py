@@ -14,8 +14,8 @@ from src.text import APOSTROPHES
 # Мінетси — протоколи зборів: репліки «Ім'я: текст» у розділах «Звітність …»,
 # «Вибори …». Нарізка за репліками зберігає зв’язок питання з відповіддю,
 # а заголовок розділу в кожному фрагменті вказує, кого й що обговорюють.
-# Шлях загального диска — від його кореня, мінетси лежать у `Documents`.
-MINUTES = "Documents/2. Minutes"
+# Упізнаються за текою, тож її номер і місце на диску можуть змінюватись.
+MINUTES = re.compile(r"(?:^|/)[^/]*\b(?:minutes|мінетси)\b", re.IGNORECASE)
 
 UP = "A-ZА-ЯІЇЄҐ"
 LO = f"a-zа-яіїєґ{APOSTROPHES}\\-"
@@ -157,7 +157,7 @@ class Chunker:
         nodes: list[TextNode] = []
         for tab, part in split_tabs(text):
             tab_fields = {**fields, "section": tab} if tab else fields
-            if metadata.path.startswith(MINUTES):
+            if MINUTES.search(metadata.path):
                 nodes += self._minutes(part, tab_fields)
             else:
                 nodes += self._split(part, tab_fields)
