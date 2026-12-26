@@ -296,7 +296,7 @@ async def cmd_stickers_reload(message: types.Message, api_client: ApiClient):
     data = await api_client.admin_call("stickers/reload", message.from_user.id)
     if "error" in data:
         await message.reply(
-            f"Каталог стікерів не перечитано, працює попередній: {data['error']}"
+            f"Каталог стікерів не перечитано, лишається те, що було: {data['error']}"
         )
         return
     await message.reply(

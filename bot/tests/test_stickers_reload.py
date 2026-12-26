@@ -18,7 +18,7 @@ from src.handlers.admin import cmd_stickers_reload
         ),
         (
             {"error": "stickers_not_loaded"},
-            "Каталог стікерів не перечитано, працює попередній: stickers_not_loaded",
+            "Каталог стікерів не перечитано, лишається те, що було: stickers_not_loaded",
         ),
     ],
 )

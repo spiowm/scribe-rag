@@ -150,7 +150,12 @@ class StickerIndex:
                 raise ValueError("Некоректний або повторений запис стікера")
             ids.add(row["file_unique_id"])
         result = cls(records, vectors, bot_id)
-        logger.info("Завантажено %d стікерів для @%s", len(records), bot_username)
+        logger.info(
+            "Завантажено %d стікерів для @%s, загальних реакцій: %d",
+            len(records),
+            bot_username,
+            len(result._generic),
+        )
         return result
 
     async def search(
@@ -164,14 +169,19 @@ class StickerIndex:
                 vector = query_vector(await embed(text))
                 return await asyncio.to_thread(ranking.rank, text, vector)
 
-            async with asyncio.timeout(QUERY_TIMEOUT):
-                matches, lex_count = await rank(query)
-                if not lex_count and len(query) >= 2:
-                    swapped = swap_keyboard_layout(query)
-                    if swapped != query:
-                        alternate, alternate_count = await rank(swapped)
-                        if alternate_count:
-                            matches = alternate
+            matches = None
+            try:
+                async with asyncio.timeout(QUERY_TIMEOUT):
+                    matches, lex_count = await rank(query)
+                    if not lex_count and len(query) >= 2:
+                        swapped = swap_keyboard_layout(query)
+                        if swapped != query:
+                            alternate, alternate_count = await rank(swapped)
+                            if alternate_count:
+                                matches = alternate
+            except TimeoutError:
+                if matches is None:  # не встигла лише друга розкладка — не біда
+                    raise
             order = [i for _, i in matches]
         else:
             order = ranking.default_order
@@ -315,6 +325,9 @@ async def load_sticker_index() -> StickerIndex | None:
             settings.GEMINI_EMBEDDING_MODEL,
             settings.TELEGRAM_BOT_USERNAME,
         )
+    except ValueError as exc:
+        logger.warning("Каталог стікерів відхилено: %s", exc)
+        return None
     except Exception as exc:
         # У HTTP-помилці може міститися підписаний URL.
         logger.warning(
