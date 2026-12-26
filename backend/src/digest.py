@@ -178,7 +178,7 @@ async def build(
     email = access.email_key(member.get("email") or "")
 
     letters = []
-    for letter, _ in await mail.first_letters(db, since, now):
+    for letter, _ in reversed(await mail.first_letters(db, since, now)):
         own = access.email_key(letter.from_email) == email
         letters.append(
             {
@@ -226,6 +226,7 @@ async def build(
         "since": since.isoformat(),
         "until": now.isoformat(),
         "letters": letters[:MAX_LETTERS],
+        "more_letters": len(letters[MAX_LETTERS:]),
         "mentions": mentions[:MAX_MENTIONS],
         "drives": drives[:MAX_DRIVES],
         "more_documents": sum(d["count"] for d in drives[MAX_DRIVES:]),

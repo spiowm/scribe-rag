@@ -153,9 +153,10 @@ def test_report_marks_letters_and_skips_tables_and_own_letters(report):
     data, _ = report()
     assert [(x["subject"], x["mentioned"]) for x in data["letters"]] == [
         ("Команда", True),
-        ("Збори", False),
         ("Мій лист", False),
+        ("Збори", False),
     ]
+    assert data["more_letters"] == 0
     assert [m["title"] for m in data["mentions"]] == ["Мінетси"]
 
 
