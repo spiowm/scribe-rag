@@ -151,7 +151,16 @@ async def extract_notion(
     out.rows += tables
     await documents.upsert_documents(db, out.rows)
     alive = set(fresh) | {t["source_id"] for t in tables}
-    out.removed = await documents.delete_documents(db, set(known) - alive)
+    gone = set()
+    for sid in set(known) - alive:
+        # Пошук Notion не обіцяє повного переліку, тож сторінку, якої в ньому
+        # немає, треба перепитати. Частини баз (`db:`) прочитано повністю.
+        unseen = not sid.startswith("db:") and sid not in notion.raw_pages
+        if unseen and await notion.exists(sid):
+            logger.warning("Notion не показав у переліку наявну сторінку %s", sid)
+            continue
+        gone.add(sid)
+    out.removed = await documents.delete_documents(db, gone)
     return out
 
 

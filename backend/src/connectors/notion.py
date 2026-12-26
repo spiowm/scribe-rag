@@ -2,7 +2,7 @@ import asyncio
 import logging
 import re
 
-from notion_client import AsyncClient
+from notion_client import APIResponseError, AsyncClient
 from notion_client.helpers import async_collect_paginated_api
 
 from src.connectors.schemas import NotionPage
@@ -118,6 +118,16 @@ class NotionConnector:
             )
             results.append(notion_page)
         return results
+
+    async def exists(self, page_id: str) -> bool:
+        """Чи сторінка ще є: 404 — видалена або доступ до неї забрано."""
+        try:
+            page = await self.notion.pages.retrieve(page_id)
+        except APIResponseError as exc:
+            if exc.status == 404:
+                return False
+            raise
+        return not (page.get("in_trash") or page.get("archived"))
 
     async def get_page_markdown(self, page_id: str) -> str:
         """Отримує markdown сторінку та очущує її"""
