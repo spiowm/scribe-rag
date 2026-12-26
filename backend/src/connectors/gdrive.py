@@ -138,7 +138,9 @@ class GDriveConnector:
                 params={"supportsAllDrives": "true", "fields": fields},
             )
         except httpx.HTTPStatusError as exc:
-            if exc.response.status_code in (403, 404):
+            # 403 буває й лімітом частоти: вважати ціль зниклою означало б
+            # видалити документ.
+            if exc.response.status_code in (403, 404) and not _retryable(exc.response):
                 return None
             raise
         meta = response.json()
