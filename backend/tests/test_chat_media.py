@@ -7,6 +7,8 @@ import pytest
 
 from src.api.routers import chat
 from src.api.schemas import ChatRequest
+from src.generation.sources import searched
+from src.repository.access import DriveFacts
 
 
 def stub_chat(monkeypatch) -> AsyncMock:
@@ -130,3 +132,56 @@ def test_media_query_adds_topic_only_to_empty_follow_ups():
     for text in ("що таке бек", "хто я", "Тестчук", "🔥"):
         assert chat.media_query(text, history) == text
     assert chat.media_query("ще", []) == "ще"
+
+
+@pytest.mark.parametrize(
+    ("mode", "scopes", "where"),
+    [("general", ["general"], ["Notion"]), ("full", ["general", "BTW"], ["Notion", "BTW"])],
+)
+def test_inline_question_stays_out_of_the_private_chat(
+    monkeypatch, mode, scopes, where
+):
+    """Чужий чат не бачить історії, реакції й службових рядків, а general — дисків."""
+    add_message = stub_chat(monkeypatch)
+    create = AsyncMock(return_value=SimpleNamespace(id=5))
+    private = AsyncMock(side_effect=AssertionError("приватна розмова"))
+    monkeypatch.setattr(chat.chats, "create_session", create)
+    monkeypatch.setattr(chat.chats, "get_or_create_session", private)
+    monkeypatch.setattr(chat.chats, "get_history_window", private)
+    monkeypatch.setattr(
+        chat.access, "caller", AsyncMock(return_value=(None, ["general", "BTW"]))
+    )
+    facts = DriveFacts(True, {"BTW": "BTW"}, {"BTW": ["група"]}, set())
+    monkeypatch.setattr(chat.access, "drive_facts", AsyncMock(return_value=facts))
+    monkeypatch.setattr(chat, "drive_context", lambda _: "ДИСКИ")
+    tag = AsyncMock(return_value="Відповідь")
+    monkeypatch.setattr(chat, "tag_sources", tag)
+    pick = AsyncMock(return_value={"type": "sticker", "file_id": "fixture"})
+    seen = {}
+
+    async def generate(message, history, member, scopes, on_event, drives):
+        seen.update(history=history, scopes=scopes, drives=drives)
+        await asyncio.sleep(0.05)
+        return "Відповідь"
+
+    async def exercise():
+        response = await chat.process_message_stream(
+            ChatRequest(telegram_id=7, message="Коли МВ?", bot_id=1, inline=mode),
+            chain=SimpleNamespace(mongo=None, generate_reply=generate),
+            db=None,
+            user=SimpleNamespace(id=7, stickers_enabled=True),
+            memes=SimpleNamespace(pick=pick),
+        )
+        return [json.loads(line) async for line in response.body_iterator]
+
+    events = asyncio.run(exercise())
+    assert events == [{"type": "reply", "message_id": 1, "text": "Відповідь"}]
+    pick.assert_not_called()
+    create.assert_awaited_once_with(None, 7, inline=True)
+    assert seen["history"] == []
+    assert seen["scopes"] == scopes
+    assert ("ДИСКИ" in seen["drives"]) is (mode == "full")
+    assert "побачить увесь чат" in seen["drives"]
+    assert [w for w in searched(tag.await_args.args[2]) if w in where] == where
+    assert ("BTW" in searched(tag.await_args.args[2])) is (mode == "full")
+    assert add_message.await_args_list[-1].args[4]["inline"] == mode

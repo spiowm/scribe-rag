@@ -4,7 +4,6 @@
 а збій запису лише потрапляє в лог.
 """
 
-import hashlib
 import logging
 
 from sqlalchemy import select
@@ -15,27 +14,16 @@ from src.models.inline_log import InlineChoice, InlineSearch
 logger = logging.getLogger(__name__)
 
 STICKER = "sticker"
-DOCUMENT = "document"
 # Скільки останніх видач з тим самим запитом переглядати, щоб знайти вибране.
 RECENT_SEARCHES = 20
 
 
-def result_id(kind: str, ref: str) -> str:
-    """Id результату, який бачить Telegram, для стікера чи документа з журналу."""
-    if kind == DOCUMENT:
-        return hashlib.sha1(ref.encode()).hexdigest()
-    return ref
-
-
-def locate(
-    kind: str, chosen_id: str, searches: list[InlineSearch]
-) -> tuple[str, int | None]:
-    """Що саме обрали і на якій позиції, за найсвіжішою видачею з цим результатом."""
+def locate(chosen_id: str, searches: list[InlineSearch]) -> int | None:
+    """На якій позиції стояло обране, за найсвіжішою видачею з цим результатом."""
     for search in searches:
-        for position, ref in enumerate(search.results, start=1):
-            if result_id(kind, ref) == chosen_id:
-                return ref, search.page_offset + position
-    return chosen_id, None
+        if chosen_id in search.results:
+            return search.page_offset + search.results.index(chosen_id) + 1
+    return None
 
 
 async def record_search(
@@ -81,10 +69,13 @@ async def record_choice(user_id: int, kind: str, query: str, chosen_id: str) -> 
                     .limit(RECENT_SEARCHES)
                 )
             ).all()
-            ref, rank = locate(kind, chosen_id, list(searches))
             db.add(
                 InlineChoice(
-                    user_id=user_id, kind=kind, query=query, result=ref, rank=rank
+                    user_id=user_id,
+                    kind=kind,
+                    query=query,
+                    result=chosen_id,
+                    rank=locate(chosen_id, list(searches)),
                 )
             )
             await db.commit()

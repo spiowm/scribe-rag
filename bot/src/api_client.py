@@ -9,7 +9,6 @@ from src.config import settings
 from src.schemas import (
     ChatRequest,
     ChatResponse,
-    DocumentSearchResponse,
     LinkRequest,
     StickerSearchResponse,
     UserResponse,
@@ -197,15 +196,18 @@ class ApiClient:
         telegram_username: str,
         bot_id: int | None = None,
         source: str | None = None,
+        inline: str | None = None,
     ):
         """Віддає події одна за одною: статуси, потім відповідь. Нік бекенд
-        запам'ятовує: в інфобуці він застаріває."""
+        запам'ятовує: в інфобуці він застаріває. `inline` — питання з чужого
+        чату: `general` чи `full`."""
         payload = {
             "telegram_id": telegram_id,
             "telegram_username": telegram_username,
             "message": message,
             "bot_id": bot_id,
             "source": source,
+            "inline": inline,
         }
         async with self._client.stream("POST", "/chat/stream", json=payload) as resp:
             resp.raise_for_status()
@@ -246,21 +248,6 @@ class ApiClient:
             return None
         response.raise_for_status()
         return StickerSearchResponse.model_validate(response.json())
-
-    async def search_documents(
-        self, telegram_id: int, query: str, chat_type: str | None = None
-    ) -> DocumentSearchResponse | None:
-        """Документи із загального доступу для інлайн-режиму. None — номер
-        ще не підтверджено."""
-        response = await self._client.post(
-            "/documents/inline",
-            json={"telegram_id": telegram_id, "query": query, "chat_type": chat_type},
-            timeout=3.0,
-        )
-        if response.status_code == 403:
-            return None
-        response.raise_for_status()
-        return DocumentSearchResponse.model_validate(response.json())
 
     async def inline_chosen(
         self, telegram_id: int, kind: str, query: str, result_id: str

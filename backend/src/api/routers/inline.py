@@ -14,7 +14,7 @@ router = APIRouter(prefix="/inline", tags=["Inline"])
 
 class InlineChosen(BaseModel):
     telegram_id: int
-    kind: Literal["sticker", "document"]
+    kind: Literal["sticker"]
     query: str = Field(max_length=256)
     result_id: str = Field(max_length=64)
 

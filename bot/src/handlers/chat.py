@@ -13,6 +13,7 @@ from src import rich
 from src.api_client import ApiClient
 from src.handlers.admin import alert
 from src.handlers.rating import keyboard
+from src.handlers.stickers import PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -24,13 +25,13 @@ CAPTION_MAX = 400
 
 # Кнопка під мемом вставляє ім'я бота в поле вводу цього ж чату й одразу
 # відкриває інлайн-видачу стікерів: так само діє плашка «via @бот», яку бот
-# своєму повідомленню поставити не може. Порожній запит дає видачу за
-# замовчуванням, тож людина бачить стікери без жодного слова.
+# своєму повідомленню поставити не може. Дужка вмикає саме стікери, а слово
+# після неї необов'язкове: без нього видача за замовчуванням.
 SEARCH_KEYBOARD = InlineKeyboardMarkup(
     inline_keyboard=[
         [
             InlineKeyboardButton(
-                text="🔍 Шукати стікери", switch_inline_query_current_chat=""
+                text="🔍 Шукати стікери", switch_inline_query_current_chat=PREFIX
             )
         ]
     ]
@@ -151,7 +152,7 @@ async def ask(
                         "Вибач, зараз не можу відповісти. Спробуй трохи пізніше."
                     )
                     await alert(
-                        bot, message, event.get("text") or "ланцюг упав", text
+                        bot, message.from_user, event.get("text") or "ланцюг упав", text
                     )
                     return
         except httpx.HTTPStatusError as exc:
@@ -167,7 +168,7 @@ async def ask(
                 "Вибач, зараз не можу відповісти. Спробуй трохи пізніше."
             )
             await alert(
-                bot, message, f"бекенд віддав {exc.response.status_code}", text
+                bot, message.from_user, f"бекенд віддав {exc.response.status_code}", text
             )
             return
         except Exception as exc:
@@ -177,7 +178,9 @@ async def ask(
             await target.reply(
                 "Вибач, зараз не можу відповісти. Спробуй трохи пізніше."
             )
-            await alert(bot, message, f"{type(exc).__name__}: {exc}", text)
+            await alert(
+                bot, message.from_user, f"{type(exc).__name__}: {exc}", text
+            )
             return
         finally:
             tick.cancel()

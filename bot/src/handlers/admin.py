@@ -39,7 +39,9 @@ TOOLS = {
 }
 
 
-async def alert(bot: Bot, message: types.Message, reason: str, question: str) -> None:
+async def alert(
+    bot: Bot, user: types.User | None, reason: str, question: str
+) -> None:
     """Каже власнику, що комусь не відповіли.
 
     AGY_FALLBACK_TO_API вимкнений, тож збій це не дорожча відповідь, а
@@ -48,7 +50,6 @@ async def alert(bot: Bot, message: types.Message, reason: str, question: str) ->
     """
     if settings.ADMIN_TELEGRAM_ID is None:
         return
-    user = message.from_user
     who = (
         f"@{user.username}"
         if user and user.username
@@ -129,9 +130,10 @@ def render(data: dict) -> str:
         f"Медіана відповіді: {median:.0f} с" if median else "Медіана відповіді: —",
         f"Оцінки: 👍 {data['likes']} · 👎 {data['dislikes']}",
         (
-            f"Інлайн: людей {data.get('inline_users', 0)}"
-            f" · надіслали стікерів {data.get('sticker_choices', 0)},"
-            f" документів {data.get('document_choices', 0)}"
+            f"Інлайн: питань {data.get('inline_questions', 0)}"
+            f" (з дисками {data.get('inline_full', 0)})"
+            f" від {data.get('inline_askers', 0)} людей"
+            f" · стікерів {data.get('sticker_choices', 0)}"
         ),
         (
             f"Start: людей {data.get('starters', 0)}"
@@ -144,13 +146,12 @@ def render(data: dict) -> str:
     if quota := data.get("agy_quota"):
         lines += ["", *render_quota(quota)]
     if data.get("top_chosen"):
-        lines += ["", "<b>Інлайн: що шукали й надіслали</b>"]
+        lines += ["", "<b>Стікери: що шукали й надіслали</b>"]
     for row in data.get("top_chosen") or []:
-        mark = "📄" if row["kind"] == "document" else "🖼"
         query = html.escape(row["query"][:QUESTION_HEAD] or "без тексту")
         rank = row.get("median_rank")
         place = f", місце ~{rank:.0f}" if rank is not None else ""
-        lines.append(f"{mark} {query} — {row['times']}{place}")
+        lines.append(f"🖼 {query} — {row['times']}{place}")
     stale = data.get("stale_nicks") or []
     if stale:
         lines += ["", "<b>Нік в інфобуці застарів</b>"]

@@ -59,12 +59,11 @@ def feed_choice(monkeypatch, query: str, status: int = 204) -> list[dict]:
 
 
 @pytest.mark.parametrize(
-    ("query", "kind", "sent_query"),
-    [("го покурим", "sticker", "го покурим"), ("?статут", "document", "статут")],
+    ("query", "sent_query"), [(")го покурим", "го покурим"), (")) го", "го"), (")", "")]
 )
-def test_choice_goes_to_backend_with_its_kind(monkeypatch, query, kind, sent_query):
+def test_sticker_choice_goes_to_backend(monkeypatch, query, sent_query):
     assert feed_choice(monkeypatch, query) == [
-        {"telegram_id": 1, "kind": kind, "query": sent_query, "result_id": "abc"}
+        {"telegram_id": 1, "kind": "sticker", "query": sent_query, "result_id": "abc"}
     ]
 
 

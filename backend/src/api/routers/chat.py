@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import time
+from dataclasses import replace
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -19,9 +20,10 @@ from src.api.schemas import CardRequest, ChatRequest, ChatResponse, RateRequest
 from src.config import settings
 from src.connectors.mongo import MongoConnector
 from src.generation.chain import LAST_RUN, RagChain, run_record
-from src.generation.prompts import drive_context
+from src.generation.prompts import drive_context, inline_context
 from src.generation.sources import tag_sources
 from src.generation.tools import TOOLS
+from src.ingestion.schemas import GENERAL
 from src.models.message import Message
 from src.models.user import User
 from src.repository import access, chats, users
@@ -205,14 +207,31 @@ async def process_message_stream(
     user: User = Depends(get_user),
     memes: MemeRepository = Depends(get_memes),
 ):
-    """Те саме, що /chat/, але статуси йдуть одразу, а відповідь — у кінці."""
+    """Те саме, що /chat/, але статуси йдуть одразу, а відповідь — у кінці.
+
+    Питання з інлайну не бачить розмови з ботом і не потрапляє в неї: відповідь
+    читає весь чужий чат. З тієї ж причини до неї не додаються реакція,
+    «Думання» і службовий рядок.
+    """
+    inline = request.inline
     take_slot(user.id)
     try:
-        session = await chats.get_or_create_session(db, user.id)
-        window = await chats.get_history_window(db, session.id)
-        hint = await build_context_hint(db, session.id, window)
+        if inline:
+            session = await chats.create_session(db, user.id, inline=True)
+            window, hint = chats.Window([], 0, False), ""
+        else:
+            session = await chats.get_or_create_session(db, user.id)
+            window = await chats.get_history_window(db, session.id)
+            hint = await build_context_hint(db, session.id, window)
         member, scopes = await access.caller(db, chain.mongo, user)
         drives = await access.drive_facts(db, user.id, member, settings.GOOGLE_DRIVES)
+        if inline == "general":
+            scopes = [GENERAL]
+            # Без доступів «Шукав у» під джерелами показує лише загальну базу.
+            drives = replace(drives, reasons={})
+        where = "" if inline == "general" else drive_context(drives)
+        if inline:
+            where = f"{where}\n\n{inline_context(inline)}".strip()
     except BaseException:
         # стрім іще не почався, тож його finally слот не звільнить
         free_slot(user.id)
@@ -228,14 +247,16 @@ async def process_message_stream(
             member,
             scopes,
             on_event=events.put_nowait,
-            drives=drive_context(drives),
+            drives=where,
         )
         return reply, LAST_RUN.get() or {}
 
     async def stream():
         task = asyncio.create_task(run())
         media = asyncio.create_task(
-            pick_media(
+            asyncio.sleep(0)  # в інлайн-повідомленні лише текст
+            if inline
+            else pick_media(
                 memes,
                 media_query(request.message, window.messages),
                 user,
@@ -280,18 +301,24 @@ async def process_message_stream(
                 record["media"] = sent_media
             if request.source is not None:
                 record["source"] = request.source
+            if inline:
+                record["inline"] = inline
             answer = await chats.add_message(db, session.id, "assistant", reply, record)
             shown = await tag_sources(db, reply, drives)
+            if not inline:
+                shown = (
+                    build_tools_block(info)
+                    + shown
+                    + hint
+                    + build_footer(info, seconds, window)
+                )
             yield (
                 json.dumps(
                     {
                         "type": "reply",
                         # id потрібен боту, щоб кнопки оцінки знали, що оцінюють
                         "message_id": answer.id,
-                        "text": build_tools_block(info)
-                        + shown
-                        + hint
-                        + build_footer(info, seconds, window),
+                        "text": shown,
                     }
                 )
                 + "\n"
