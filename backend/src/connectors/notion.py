@@ -47,7 +47,7 @@ class NotionConnector:
                     self._block_parents[block_id] = block.get("parent") or {}
                 except Exception as e:
                     logger.warning("не вдалось дістати блок %s: %s", block_id, e)
-                    self._block_parents[block_id] = {}
+                    return None  # без кешу: наступний синк спробує ще раз
             parent = self._block_parents[block_id]
             if not parent:
                 return None
@@ -102,9 +102,9 @@ class NotionConnector:
             },
         )
 
-        # Батьком може бути будь-яка сторінка, у тому числі з бази даних,
-        # тому тримаємо всі, а не regular_pages.
+        # Батьком може бути будь-яка сторінка, у тому числі з бази даних.
         self._raw = {p["id"]: p for p in pages}
+        self._block_parents.clear()  # блоки між синками переносять
 
         regular_pages = [p for p in pages if p["parent"]["type"] != "data_source_id"]
 
