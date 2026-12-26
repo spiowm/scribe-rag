@@ -17,6 +17,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+import httpx
 from google import genai
 from llama_index.core.schema import TextNode
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -63,6 +64,15 @@ def nfc(text: str) -> str:
     Така назва не збігається з тим самим словом, набраним звичайно, ні в пошуку за
     точним словом, ні в порівнянні рядків. NFC зводить усе до однієї форми."""
     return unicodedata.normalize("NFC", text)
+
+
+def _temporary(exc: Exception) -> bool:
+    """Збій Gemini, який мине сам: ліміт, перевантаження чи обрив мережі.
+
+    500 і 504 сюди не входять: вони бувають через сам файл, і він не
+    потрапив би в індекс ніколи."""
+    code = getattr(exc, "code", None)
+    return isinstance(exc, httpx.TransportError) or code in (429, 503)
 
 
 def _stale(known: dict[str, str], fresh: dict[str, str]) -> set[str]:
@@ -247,6 +257,8 @@ async def extract_gdrive(
                         OCR_TIMEOUT,
                     )
                 except Exception as e:  # noqa: BLE001 — лишається текст читача
+                    if _temporary(e):
+                        raise  # інакше файл записався б без тексту назавжди
                     out.ocr_failed += 1
                     logger.warning("gemini не дав текст для %s: %s", f["name"], e)
         text, hits = privacy.mask(nfc(text))
