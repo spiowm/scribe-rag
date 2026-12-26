@@ -379,6 +379,9 @@ def test_moved_failed_and_secret_files_through_both_steps(monkeypatch):
         async def index_state(self, source):
             return {s: ("t1", GENERAL, "") for s in ("F1", "F2", "F3")}
 
+        async def set_scopes(self, scopes):
+            self.live = scopes
+
         async def reindex(self, fresh_nodes, stale_ids):
             self.scopes = {
                 n.metadata["source_id"]: n.metadata["scope"] for n in fresh_nodes
@@ -405,6 +408,8 @@ def test_moved_failed_and_secret_files_through_both_steps(monkeypatch):
     }
     qdrant = FakeQdrant()
     asyncio.run(pipeline.index(qdrant, None, "gdrive"))  # pyright: ignore[reportArgumentType]
+    # доступ закрито ще до ембедингу: він може й не вдатись
+    assert qdrant.live == {"F1": "D", "F2": "D"}
     assert qdrant.scopes == {"F1": "D", "F2": "D"}
     assert qdrant.stale == {"F1", "F2", "F3"}  # точки F3 прибираються
 

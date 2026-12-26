@@ -355,6 +355,16 @@ async def index(
     if not stale:
         return 0
 
+    # Доступ міняється одразу й на живому індексі: ембединг нижче може не
+    # вдатись, а файл, що переїхав на закритий диск, лишався б видимим усім.
+    moved = {
+        sid: wanted[sid][1]
+        for sid in stale & set(wanted) & set(indexed)
+        if indexed[sid][1] != wanted[sid][1]
+    }
+    if moved:
+        await qdrant.set_scopes(moved)
+
     chunker = Chunker()
     nodes: list[TextNode] = []
     for doc in await documents.load(db, stale & set(wanted)):

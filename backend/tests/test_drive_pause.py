@@ -183,6 +183,9 @@ def test_index_retains_paused_points_and_resumes(monkeypatch, full):
                 "removed": ("old", WORK, ""),
             }
 
+        async def set_scopes(self, scopes):
+            assert set(scopes.values()) == {PAUSED}  # диск повернувся з паузи
+
         async def reindex(self, fresh_nodes, stale_ids):
             self.stale = stale_ids
             self.fresh = {node.metadata["source_id"] for node in fresh_nodes}

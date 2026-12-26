@@ -329,7 +329,31 @@ class QdrantRepository:
 
         return state
 
+    async def set_scopes(self, scopes: dict[str, str]) -> None:
+        """Міняє доступ до документів ({source_id: scope}) у живій колекції."""
+        for source_id, scope in scopes.items():
+            await self.qdrant_client.set_payload(
+                collection_name=self.alias,
+                payload={"scope": scope},
+                points=Filter(
+                    must=[
+                        FieldCondition(
+                            key="source_id", match=MatchValue(value=source_id)
+                        )
+                    ]
+                ),
+                wait=True,
+            )
+
     async def reindex(self, fresh_nodes: list[TextNode], stale_ids: set[str]) -> int:
+        """Нова колекція з незмінених точок і `fresh_nodes`, далі перемикання аліасу.
+
+        Ембединг іде першим, бо збоїть найчастіше (квота, мережа), а перерваний
+        після створення колекції синк лишає повну копію індексу. Копію, що
+        лишилась від убитого процесу, прибирає наступний запуск.
+        """
+        await self._cleanup_old_collections()
+        points = await self._embed(fresh_nodes)
         current = await self._current_collection()
         new = await self._create_collection()
         copied = await self._copy_points(current, new, stale_ids) if current else 0
