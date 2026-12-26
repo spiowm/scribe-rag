@@ -45,6 +45,15 @@ def current_run() -> dict:
     return run
 
 
+def _new_attempt(run: dict) -> None:
+    """Скидає те, що належить одній розмові з моделлю.
+
+    Кожна спроба — нова розмова: «результат вище» в ній ще не існує, а кроки
+    невдалої спроби не мають потрапити в «Думання» під відповіддю.
+    """
+    run.update(steps=0, tools=[], calls=[], seen_calls={}, seen_chunks={})
+
+
 def _add_tokens(run: dict, result: dict) -> None:
     """Складає токени ходу. `delta` — ціна саме цього кроку: лічильник usage
     в agy накопичувальний на розмову, тож різницю рахує AgyProcess."""
@@ -287,9 +296,6 @@ class RagChain:
         if reason := models_check.agy_missing():
             # інакше agy мовчить до тайм-ауту, і причини не видно нікому
             raise AgyError(reason)
-        # Нова спроба — новий процес і нова розмова: того, що «вище», у ній немає.
-        current_run().pop("seen_calls", None)
-        current_run().pop("seen_chunks", None)
         proc = AgyProcess(
             bin_path=settings.AGY_BIN,
             home=settings.AGY_HOME,
@@ -363,8 +369,6 @@ class RagChain:
         if reason := models_check.agy_missing():
             raise AgyError(reason)
         run = current_run()
-        run.pop("seen_calls", None)
-        run.pop("seen_chunks", None)
         run["steps"] = 1
         after_tool = False
         found: dict[tuple[str, str], asyncio.Future[dict]] = {}
@@ -450,16 +454,19 @@ class RagChain:
         run = {
             "provider": "gemini",
             "model": self.model,
-            "steps": 0,
-            "tools": [],
             "fallback": False,
             "on_event": on_event,
         }
+        _new_attempt(run)
         LAST_RUN.set(run)
         if self.provider == "agy":
             run.update(provider="agy", model=settings.AGY_MODEL)
             for attempt in range(1, settings.AGY_ATTEMPTS + 1):
+                _new_attempt(run)
                 run["attempt"] = attempt
+                if attempt > 1 and on_event:
+                    # Бот обриває запит, якщо довго немає жодної події.
+                    on_event("Модель мовчить, пробую ще раз…")
                 try:
                     reply = (
                         self._reply_via_mcp
@@ -482,17 +489,8 @@ class RagChain:
                         and not settings.AGY_FALLBACK_TO_API
                     ):
                         raise
-            run.update(
-                provider="gemini",
-                model=self.model,
-                fallback=True,
-                steps=0,
-                tools=[],
-                calls=[],
-                journal=[],
-                seen_calls={},
-                seen_chunks={},
-            )
+            _new_attempt(run)
+            run.update(provider="gemini", model=self.model, fallback=True, journal=[])
             run.pop("attempt")
 
         role_map = {"user": "user", "assistant": "model"}

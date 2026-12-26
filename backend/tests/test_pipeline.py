@@ -178,24 +178,42 @@ def test_unlisted_foreign_drive_on_general_is_skipped(one_drive, monkeypatch):
     assert [x["id"] for x in out] == ["ok"]
 
 
-def test_retry_starts_with_empty_call_memory(monkeypatch):
-    """Друга спроба agy — нова розмова: «результат вище» там неправда."""
+def test_retry_is_a_new_conversation(monkeypatch):
+    """У другій спробі agy «результат вище» — неправда, а людина бачить статус."""
+    from google.genai import types
+
     from src.generation import chain as chain_mod
 
-    chain_mod.LAST_RUN.set({"steps": 3, "seen_calls": {("x", "{}"): 1}})
+    call = types.FunctionCall(name="drop_table", args={})
+    runs = []
 
-    class Stop(Exception):
-        pass
+    async def attempt(*_args):
+        run = chain_mod.current_run()
+        runs.append((run["steps"], dict(run["seen_calls"]), list(run["calls"])))
+        run["steps"] = 3
+        run["seen_calls"]["x"] = 1
+        run["calls"].append(("x", "шукав"))
+        await rag._dispatch(call, [GENERAL])
+        if len(runs) == 1:
+            raise chain_mod.AgyError("тайм-аут")
+        return "відповідь"
 
-    def boom(**_kw):
-        raise Stop
-
-    monkeypatch.setattr(chain_mod, "AgyProcess", boom)
+    monkeypatch.setattr(settings, "AGY_MCP_URL", None)
+    monkeypatch.setattr(settings, "AGY_ATTEMPTS", 2)
     rag = object.__new__(chain_mod.RagChain)
-    rag.agy_schema_path = "schema.json"
-    with pytest.raises(Stop):
-        asyncio.run(rag._reply_via_agy("q", [], None, [GENERAL]))
-    assert "seen_calls" not in chain_mod.current_run()
+    rag.provider, rag.model = "agy", "g"
+    rag._reply_via_agy = attempt
+    events = []
+
+    async def main():
+        reply = await rag.generate_reply("q", [], None, [GENERAL], events.append)
+        return reply, chain_mod.current_run()
+
+    reply, run = asyncio.run(main())
+    assert reply == "відповідь"
+    assert runs == [(0, {}, []), (0, {}, [])]
+    assert events == ["Модель мовчить, пробую ще раз…"]
+    assert [entry["attempt"] for entry in run["journal"]] == [1, 2]
 
 
 def test_nfd_names_become_nfc():
