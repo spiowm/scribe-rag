@@ -241,7 +241,6 @@ class RagChain:
         key = (fc.name, json.dumps(args, sort_keys=True, ensure_ascii=False))
         seen = run.setdefault("seen_calls", {})
         if key in seen:
-            run["repeats"] = run.get("repeats", 0) + 1
             entry["repeat_of"] = seen[key]
             logger.info("повтор виклику %s з кроку %d", fc.name, seen[key])
             return {
@@ -538,10 +537,6 @@ class RagChain:
                 return response.text or "Я не зміг згенерувати відповідь"
 
             contents.append(candidate)
-            for fc in calls:
-                query = (fc.args or {}).get("query")
-                if not query:
-                    continue
             results = await asyncio.gather(
                 *(self._dispatch(fc, scopes) for fc in calls)
             )
