@@ -1,18 +1,3 @@
-def embed_text(rec: dict) -> str:
-    parts = []
-    if rec["caption"]:
-        parts.append(f"Підпис: {rec['caption']}")
-    if rec["album_caption"]:
-        parts.append(f"Підпис групи: {rec['album_caption']}")
-    if rec["text_in_image"]:
-        parts.append(f"Текст на картинці: {rec['text_in_image']}")
-    parts.append(f"Про що жарт: {rec['joke']}")
-    if rec["people"]:
-        parts.append(f"Люди: {', '.join(rec['people'])}")
-    parts.append(f"Теми: {', '.join(rec['topics'])}")
-    return "\n".join(parts)
-
-
 import asyncio
 import logging
 import random
