@@ -1,7 +1,7 @@
 """Адмінка доступів: права дисків і експорти Google-груп."""
 
 import html
-from datetime import datetime
+from datetime import UTC, datetime
 
 from aiogram import Bot, F, Router, types
 from aiogram.filters import Command
@@ -10,6 +10,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from src import rich
 from src.api_client import ApiClient
 from src.config import settings
+from src.handlers.admin import KYIV
 
 router = Router()
 router.message.filter(F.from_user.id == settings.ADMIN_TELEGRAM_ID)
@@ -30,6 +31,11 @@ def _short(email: str) -> str:
     return email.removesuffix("@googlegroups.com")
 
 
+def _utc(iso: str) -> datetime:
+    """Час із бази: колонка без зони, а значення в UTC."""
+    return datetime.fromisoformat(iso).replace(tzinfo=UTC)
+
+
 def _status(group: str, groups: dict, by_status: dict) -> tuple[str, str]:
     """Позначка й стан експорту групи: (емодзі, опис)."""
     info = groups.get(group)
@@ -37,7 +43,7 @@ def _status(group: str, groups: dict, by_status: dict) -> tuple[str, str]:
         return "🪪", "статус " + ", ".join(by_status[group])
     if info is None:
         return "⚠️", "немає"
-    age = (datetime.now() - datetime.fromisoformat(info["imported_at"])).days
+    age = (datetime.now(UTC) - _utc(info["imported_at"])).days
     mark = "⏳" if age > STALE_DAYS else "✅"
     return mark, "сьогодні" if age < 1 else f"{age} дн."
 
@@ -81,7 +87,7 @@ def render(data: dict) -> str:
             ]
         )
 
-    refreshed = datetime.fromisoformat(data["refreshed_at"])
+    refreshed = _utc(data["refreshed_at"]).astimezone(KYIV)
     lines = [
         "🔐 **Доступи до дисків**",
         "",
