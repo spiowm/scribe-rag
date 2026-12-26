@@ -10,7 +10,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from src import rich
 from src.api_client import ApiClient
 from src.config import settings
-from src.handlers.admin import KYIV
+from src.handlers.admin import KYIV, split_html
 
 router = Router()
 router.message.filter(F.from_user.id == settings.ADMIN_TELEGRAM_ID)
@@ -200,7 +200,8 @@ async def on_export(message: types.Message, bot: Bot, api_client: ApiClient):
     )
     error = data.get("error")
     if error is None:
-        await message.reply(render_import(data), parse_mode="HTML")
+        for part in split_html(render_import(data)):
+            await message.reply(part, parse_mode="HTML")
     elif error.startswith("unknown_group"):
         name = error.partition(":")[2].strip() or "без назви"
         await message.reply(

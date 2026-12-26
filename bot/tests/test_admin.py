@@ -1,4 +1,4 @@
-from src.handlers.admin import render, render_quota
+from src.handlers.admin import MESSAGE_MAX, render, render_quota, split_html
 
 STATS = {
     "days": 7,
@@ -30,6 +30,17 @@ def test_quota_shows_left_and_reset_in_kyiv_time():
     assert render_quota(QUOTA)[1] == (
         "Gemini Models: тиждень 67% (оновиться 27.12 03:03) · 5 год 100%"
     )
+
+
+def test_long_report_is_split_between_lines():
+    """Проблеми подовжують зведення саме тоді, коли його треба прочитати."""
+    problems = {f"P{n}": "збій " * 60 for n in range(20)}
+    text = render({**STATS, "problems": problems})
+    parts = split_html(text)
+    assert len(parts) > 1 and "\n".join(parts) == text
+    for part in parts:
+        assert len(part) <= MESSAGE_MAX
+        assert part.count("<b>") == part.count("</b>")
 
 
 def test_quota_without_number_and_error():

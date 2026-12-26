@@ -23,7 +23,9 @@ WINDOWS = {"5h": "5 год", "weekly": "тиждень"}
 
 # Скільки символів питання й відповіді лізе в рядок зведення.
 QUESTION_HEAD, ANSWER_HEAD = 70, 90
-# Скільки людей із застарілим ніком показати: решта не влізла б у повідомлення.
+# Ліміт Телеграма. Він рахує символи без тегів, тож тут виходить із запасом.
+MESSAGE_MAX = 4096
+# Скільки людей із застарілим ніком показати.
 STALE_NICKS = 15
 # Скільки символів журналу викликів і одного аргумента в ньому.
 CALLS_HEAD, ARG_HEAD = 160, 40
@@ -37,6 +39,18 @@ TOOLS = {
     "get_document": ("📄", "source_id"),
     "query_members": ("📊", None),
 }
+
+
+def split_html(text: str) -> list[str]:
+    """Ділить текст на повідомлення між рядками: теги відкриваються й
+    закриваються в межах рядка, тож розмітка лишається цілою."""
+    parts = [""]
+    for line in text.split("\n"):
+        if parts[-1] and len(parts[-1]) + len(line) + 1 > MESSAGE_MAX:
+            parts.append(line)
+        else:
+            parts[-1] += f"\n{line}" if parts[-1] else line
+    return parts
 
 
 async def alert(
@@ -182,7 +196,8 @@ async def cmd_admin(message: types.Message, api_client: ApiClient):
     if data is None:
         await message.reply("Бекенд не визнав мене адміном — звір ADMIN_TELEGRAM_ID")
         return
-    await message.reply(render(data), parse_mode="HTML")
+    for part in split_html(render(data)):
+        await message.reply(part, parse_mode="HTML")
 
 
 def _when(iso: str) -> str:
