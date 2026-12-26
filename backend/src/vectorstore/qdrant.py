@@ -65,6 +65,7 @@ UPSERT_BATCH = 128
 # бере. У журналі MCP 26 зі 102 викликів із назвами лишались без жодної,
 # і в трьох векторний топ-8 не мав жодного фрагмента з людиною з питання.
 RARE_MAX_DF = 100
+RARE_TERMS = 2  # на стільки найрідкісніших назв ідуть окремі запити
 
 
 def term_filter(term: str, fields: tuple[str, ...] = ("text",)) -> Filter:
@@ -118,7 +119,7 @@ async def rare_terms(
     counts = await asyncio.gather(*(_count(t) for t in dict.fromkeys(terms)))
     usable = [(term, cnt) for term, cnt in counts if 0 < cnt <= max_df]
     usable.sort(key=lambda pair: pair[1])
-    return [term for term, _ in usable[:2]]
+    return [term for term, _ in usable[:RARE_TERMS]]
 
 
 class QdrantRepository:
