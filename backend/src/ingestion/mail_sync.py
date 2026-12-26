@@ -28,6 +28,9 @@ KEY = "mail_sync"
 OVERLAP = timedelta(days=3)
 # Архів порожній: скільки брати зі скриньки.
 FIRST_RUN = timedelta(days=30)
+# Глибина пошуку листів, яких ще немає в колекції: лист, збережений перед збоєм
+# ембедингу чи Qdrant, наступні запуски мають підібрати.
+INDEX_BACK = timedelta(days=90)
 # Після старту застосунку: не разом з іншими задачами старту.
 START_DELAY = 60
 MESSAGE_ID = re.compile(r"<([^<>\s]+)>")
@@ -106,8 +109,7 @@ async def sync(gmail, repo, now: datetime) -> dict:
         stats["stored"] = await mail_rows.upsert_messages(
             db, [row for row, _, _ in items]
         )
-    # Нові треди почались у цьому вікні; ще один запас — на дату відправника.
-    indexed = await index_letters(repo, since - OVERLAP, None)
+    indexed = await index_letters(repo, since - INDEX_BACK, None)
     stats["indexed"] = indexed["letters"]
     return stats
 

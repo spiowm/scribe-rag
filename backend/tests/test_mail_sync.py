@@ -127,7 +127,7 @@ def test_sync_stores_group_letters_with_threads(monkeypatch):
     }
     since = datetime(2026, 12, 4, 12, tzinfo=UTC)
     assert gmail.queries == [mail_sync.query(since)]
-    assert index_calls == [since - mail_sync.OVERLAP]
+    assert index_calls == [since - mail_sync.INDEX_BACK]
     assert [(r["message_id"], r["thread_id"]) for r in stored] == [
         ("a@x", "255"),
         ("b@x", "17712"),
