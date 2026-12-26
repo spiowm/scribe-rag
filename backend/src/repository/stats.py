@@ -55,7 +55,7 @@ from paired
 RATED = text("""
 select a.rating, a.created_at, a.content as answer,
        u.telegram_username,
-       -- журнал прогону (`chain.run_record`); у найстаріших відповідей — null
+       -- журнал прогону (`journal.run_record`); у найстаріших відповідей — null
        a.run,
        (select q.content from messages q
          where q.session_id = a.session_id

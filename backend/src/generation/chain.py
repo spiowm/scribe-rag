@@ -1,5 +1,4 @@
 import asyncio
-import contextvars
 import json
 import logging
 import time
@@ -15,6 +14,15 @@ from src.connectors.mongo import MongoConnector
 from src.dates import KYIV
 from src.generation import agent_mcp, agy_protocol, models_check, tools
 from src.generation.agy_process import AgyError, AgyProcess, write_settings
+from src.generation.journal import (
+    LAST_RUN,
+    add_tokens,
+    current_run,
+    drop_seen_chunks,
+    log_agy,
+    new_attempt,
+    note_result,
+)
 from src.generation.prompts import BOT_PROMPT, user_context
 from src.generation.render import result_text
 from src.generation.tool_spec import Limits
@@ -26,117 +34,6 @@ logger = logging.getLogger(__name__)
 
 LIMITS = Limits()
 NUM_ITERATIONS = 8  # складний шлях буває в 4 кроки — береться із запасом удвічі
-
-# Чим відповіли на цей запит — для інформаційного рядка під повідомленням.
-# Контекстна змінна, а не поле класу: RagChain один на застосунок, і два
-# одночасні запити перемішали б дані.
-LAST_RUN: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
-    "last_run", default=None
-)
-
-
-def current_run() -> dict:
-    """Запис про поточний запит. Поза запитом створюємо власний, щоб не писати
-    у спільний словник за замовчуванням."""
-    run = LAST_RUN.get()
-    if run is None:
-        run = {}
-        LAST_RUN.set(run)
-    return run
-
-
-def _new_attempt(run: dict) -> None:
-    """Скидає те, що належить одній розмові з моделлю.
-
-    Кожна спроба — нова розмова: «результат вище» в ній ще не існує, а кроки
-    невдалої спроби не мають потрапити в «Думання» під відповіддю.
-    """
-    run.update(steps=0, tools=[], calls=[], seen_calls={}, seen_chunks={})
-
-
-def _add_tokens(run: dict, result: dict) -> None:
-    """Складає токени ходу. `delta` — ціна саме цього кроку: лічильник usage
-    в agy накопичувальний на розмову, тож різницю рахує AgyProcess."""
-    delta = result.get("delta") or {}
-    tokens = run.setdefault("tokens", {"input": 0, "cache": 0, "output": 0})
-    tokens["input"] += delta.get("input_tokens", 0)
-    tokens["cache"] += delta.get("cache_read_tokens", 0)
-    tokens["output"] += delta.get("output_tokens", 0)
-
-
-def _note_result(entry: dict, result: dict) -> None:
-    """Що з результату лишається в журналі: розмір, знайдені документи, помилка.
-
-    Сам текст не зберігається — це обсяг і зайві копії персональних даних.
-    """
-    entry["chars"] = len(result_text(entry["tool"], entry["args"], result, LIMITS))
-    if "results" in result:
-        # кілька фрагментів одного документа — один source_id
-        entry["source_ids"] = list(
-            dict.fromkeys(r["source_id"] for r in result["results"])
-        )
-    if "error" in result:
-        entry["error"] = result["error"]
-
-
-def _drop_seen_chunks(run: dict, result: dict) -> int:
-    """Фрагменти, які модель уже бачила в цій розмові, замінює посиланням на крок.
-
-    Другий і третій пошук однієї відповіді часто повертають ті самі фрагменти:
-    у наскрізній перевірці 06.12 це 0–36% тексту пошуку у відповідях з кількома
-    пошуками. Назва й source_id лишаються, щоб модель могла дочитати документ.
-    """
-    if not isinstance(result.get("results"), list):
-        return 0
-    shown = run.setdefault("seen_chunks", {})
-    step = run.get("steps", 0)
-    repeated = 0
-    for pos, item in enumerate(result["results"]):
-        key = (item.get("source_id"), item.get("text"))
-        if key[1] is None:
-            continue
-        if key in shown:
-            repeated += 1
-            result["results"][pos] = {
-                "source_id": item.get("source_id"),
-                "title": item.get("title"),
-                "note": f"той самий фрагмент уже є в результатах кроку {shown[key]}",
-            }
-        else:
-            shown[key] = step
-    return repeated
-
-
-def run_record(run: dict, seconds: float) -> dict:
-    """Що зберегти біля відповіді, щоб потім розібрати 👎 без повторного прогону."""
-    record = {
-        "provider": run.get("provider"),
-        "model": run.get("model"),
-        "fallback": run.get("fallback", False),
-        "steps": run.get("steps", 0),
-        "seconds": round(seconds, 1),
-        "calls": run.get("journal") or [],
-    }
-    # токени й застарілий вивід бувають лише в agy, помилки — рідкість
-    for key in ("tokens", "errors", "stale"):
-        if run.get(key):
-            record[key] = run[key]
-    return record
-
-
-def _log_agy(run: dict, seconds: float) -> None:
-    tokens = run.get("tokens") or {}
-    logger.info(
-        "agy %s: %.1f с, кроків %d, інструменти [%s], токени вхід %d кеш %d вихід %d",
-        settings.AGY_MODEL,
-        seconds,
-        run.get("steps", 0),
-        ", ".join(run.get("tools") or []),
-        tokens.get("input", 0),
-        tokens.get("cache", 0),
-        tokens.get("output", 0),
-    )
-
 
 # Один процес agy тримає ~240 МБ, тож п'ять одночасних — це вже 1.4 ГБ.
 # Семафор не пришвидшує відповіді, а не дає піку з'їсти машину: зайві повідомлення чекають своєї черги.
@@ -287,9 +184,9 @@ class RagChain:
         if "error" in result:
             # Той самий виклик після збою має право на ще одну спробу.
             del seen[key]
-        if drop_seen and (repeated := _drop_seen_chunks(run, result)):
+        if drop_seen and (repeated := drop_seen_chunks(run, result)):
             entry["repeated_chunks"] = repeated
-        _note_result(entry, result)
+        note_result(entry, result, limits)
         return result
 
     async def _reply_via_agy(
@@ -326,7 +223,7 @@ class RagChain:
                 for step_no in range(1, NUM_ITERATIONS + 1):
                     current_run()["steps"] = step_no
                     result = await proc.send(text)
-                    _add_tokens(run, result)
+                    add_tokens(run, result)
                     if result.get("stale_structured"):
                         logger.warning(
                             "agy: structured_output попереднього ходу, відповідь з тексту"
@@ -356,14 +253,14 @@ class RagChain:
                     "agy: вичерпано %d ітерацій, відповідаю зібраним", NUM_ITERATIONS
                 )
                 result = await proc.send(text)
-                _add_tokens(run, result)
+                add_tokens(run, result)
                 final = agy_protocol.parse_step(result)
                 if final.empty:
                     raise AgyError("модель повернула порожню фінальну відповідь")
                 return final.answer
             finally:
                 await proc.close()
-                _log_agy(run, time.monotonic() - started)
+                log_agy(run, time.monotonic() - started)
 
     async def _reply_via_mcp(
         self,
@@ -441,7 +338,7 @@ class RagChain:
                         [(m.role, m.content) for m in history], message
                     )
                     result = await proc.send(text, on_step)
-                    _add_tokens(run, result)
+                    add_tokens(run, result)
                     if not session.connected:
                         # Без інструментів відповідь була б вигадкою
                         raise AgyError("agy не підключився до MCP бота")
@@ -451,62 +348,20 @@ class RagChain:
                     return answer
                 finally:
                     await proc.close()
-                    _log_agy(run, time.monotonic() - started)
+                    log_agy(run, time.monotonic() - started)
 
-    async def generate_reply(
+    async def _reply_via_api(
         self,
         message: str,
         history: list[Message],
         member: dict | None,
         scopes: list[str],
-        on_event: Callable[[str], None] | None = None,
         drives: str = "",
     ) -> str:
-        """`drives` — блок про диски співрозмовника, `prompts.drive_context`."""
-        run = {
-            "provider": "gemini",
-            "model": self.model,
-            "fallback": False,
-            "on_event": on_event,
-        }
-        _new_attempt(run)
-        LAST_RUN.set(run)
-        if self.provider == "agy":
-            run.update(provider="agy", model=settings.AGY_MODEL)
-            for attempt in range(1, settings.AGY_ATTEMPTS + 1):
-                _new_attempt(run)
-                run["attempt"] = attempt
-                if attempt > 1 and on_event:
-                    # Бот обриває запит, якщо довго немає жодної події.
-                    on_event("Модель мовчить, пробую ще раз…")
-                try:
-                    reply = (
-                        self._reply_via_mcp
-                        if settings.AGY_MCP_URL
-                        else self._reply_via_agy
-                    )
-                    return await reply(message, history, member, scopes, drives)
-                except AgyError as exc:
-                    run.setdefault("errors", []).append(
-                        f"agy, спроба {attempt}: {str(exc)[:300]}"
-                    )
-                    logger.warning(
-                        "agy не впорався (спроба %d з %d): %s",
-                        attempt,
-                        settings.AGY_ATTEMPTS,
-                        exc,
-                    )
-                    if (
-                        attempt == settings.AGY_ATTEMPTS
-                        and not settings.AGY_FALLBACK_TO_API
-                    ):
-                        raise
-            _new_attempt(run)
-            run.update(provider="gemini", model=self.model, fallback=True, journal=[])
-            run.pop("attempt")
-
+        """Той самий цикл через Gemini API."""
+        instruction = {"system_instruction": self._system_instruction(member, drives)}
+        config = self.config.model_copy(update=instruction)
         role_map = {"user": "user", "assistant": "model"}
-
         contents: list[types.ContentUnion] = [
             types.Content(
                 role=role_map[m.role],
@@ -514,26 +369,14 @@ class RagChain:
             )
             for m in history
         ]
-
-        contents.append(
-            types.Content(
-                role="user",
-                parts=[
-                    types.Part(text=message),
-                ],
-            )
-        )
+        contents.append(types.Content(role="user", parts=[types.Part(text=message)]))
 
         for step in range(1, NUM_ITERATIONS + 1):
             current_run()["steps"] = step
             response = await self.client.aio.models.generate_content(
                 model=self.model,
                 contents=contents,
-                config=self.config.model_copy(
-                    update={
-                        "system_instruction": self._system_instruction(member, drives)
-                    }
-                ),
+                config=config,
             )
             candidate = response.candidates[0].content if response.candidates else None
             if candidate is None:
@@ -571,9 +414,60 @@ class RagChain:
         response = await self.client.aio.models.generate_content(
             model=self.model,
             contents=contents,
-            config=self.final_config.model_copy(
-                update={"system_instruction": self._system_instruction(member, drives)}
-            ),
+            config=self.final_config.model_copy(update=instruction),
         )
-
         return response.text or "Вибач, не вдалось сформувати відповідь"
+
+    async def generate_reply(
+        self,
+        message: str,
+        history: list[Message],
+        member: dict | None,
+        scopes: list[str],
+        on_event: Callable[[str], None] | None = None,
+        drives: str = "",
+    ) -> str:
+        """`drives` — блок про диски співрозмовника, `prompts.drive_context`."""
+        run = {
+            "provider": "gemini",
+            "model": self.model,
+            "fallback": False,
+            "on_event": on_event,
+        }
+        new_attempt(run)
+        LAST_RUN.set(run)
+        if self.provider == "agy":
+            run.update(provider="agy", model=settings.AGY_MODEL)
+            for attempt in range(1, settings.AGY_ATTEMPTS + 1):
+                new_attempt(run)
+                run["attempt"] = attempt
+                if attempt > 1 and on_event:
+                    # Бот обриває запит, якщо довго немає жодної події.
+                    on_event("Модель мовчить, пробую ще раз…")
+                try:
+                    reply = (
+                        self._reply_via_mcp
+                        if settings.AGY_MCP_URL
+                        else self._reply_via_agy
+                    )
+                    return await reply(message, history, member, scopes, drives)
+                except AgyError as exc:
+                    run.setdefault("errors", []).append(
+                        f"agy, спроба {attempt}: {str(exc)[:300]}"
+                    )
+                    logger.warning(
+                        "agy не впорався (спроба %d з %d): %s",
+                        attempt,
+                        settings.AGY_ATTEMPTS,
+                        exc,
+                    )
+                    if (
+                        attempt == settings.AGY_ATTEMPTS
+                        and not settings.AGY_FALLBACK_TO_API
+                    ):
+                        raise
+            new_attempt(run)
+            run.update(provider="gemini", model=self.model, fallback=True, journal=[])
+            run.pop("attempt")
+
+        return await self._reply_via_api(message, history, member, scopes, drives)

@@ -7,6 +7,7 @@ import pytest
 from google.genai import types
 
 from src.generation import chain as chain_mod
+from src.generation import journal
 from src.generation import tools
 from src.ingestion.schemas import GENERAL
 
@@ -47,7 +48,7 @@ def test_calls_are_journaled_without_results(monkeypatch):
     call(rag, "search_knowledge_base", query="BTW 2023", terms=["BTW"])
     call(rag, "get_document", source_id="zzz")
 
-    record = chain_mod.run_record(chain_mod.current_run(), 12.345)
+    record = journal.run_record(chain_mod.current_run(), 12.345)
     first, again, doc = record["calls"]
     assert first["step"] == 1 and first["args"] == {"query": "BTW 2023", "terms": ["BTW"]}
     assert first["source_ids"] == ["doc-a", "doc-b"]
@@ -93,7 +94,7 @@ def test_unknown_tool_is_journaled():
     rag = object.__new__(chain_mod.RagChain)
     chain_mod.LAST_RUN.set({"steps": 1})
     call(rag, "drop_table", name="x")
-    record = chain_mod.run_record(chain_mod.current_run(), 1)
+    record = journal.run_record(chain_mod.current_run(), 1)
     assert record["calls"][0]["error"] == "невідомий інструмент"
 
 
@@ -113,7 +114,7 @@ def test_record_is_json_and_keeps_agy_failures():
     run = {"provider": "gemini", "model": "g", "fallback": True, "steps": 0,
            "on_event": print, "seen_calls": {("x", "{}"): 1},
            "errors": ["agy, спроба 1: тайм-аут"]}
-    record = chain_mod.run_record(run, 3)
+    record = journal.run_record(run, 3)
     json.dumps(record)  # службові поля run (колбек, ключі-кортежі) не потрапляють
     assert record["errors"] == ["agy, спроба 1: тайм-аут"] and record["calls"] == []
     assert "tokens" not in record

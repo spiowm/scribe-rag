@@ -18,7 +18,8 @@ from src.api.dependencies import (
 from src.api.schemas import CardRequest, ChatRequest, RateRequest
 from src.config import settings
 from src.connectors.mongo import MongoConnector
-from src.generation.chain import LAST_RUN, RagChain, run_record
+from src.generation.chain import RagChain
+from src.generation.journal import LAST_RUN, run_record
 from src.generation.prompts import drive_context
 from src.generation.sources import tag_sources
 from src.generation.tools import TOOLS
