@@ -22,11 +22,11 @@ def period_edge(value: Any, end: bool) -> datetime | None:
     try:
         if match is None:
             raise ValueError
-        year, month, day = (int(x) if x else None for x in match.groups())
-        if day is not None:
-            first = date(year, month, day)  # type: ignore[arg-type]
+        year, month, day = (int(x or 0) for x in match.groups())
+        if match[3]:
+            first = date(year, month, day)
             after = first + timedelta(days=1)
-        elif month is not None:
+        elif match[2]:
             first = date(year, month, 1)
             after = date(year + month // 12, month % 12 + 1, 1)
         else:

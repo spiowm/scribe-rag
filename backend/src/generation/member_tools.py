@@ -3,6 +3,7 @@
 import logging
 import re
 from datetime import datetime
+from typing import Any
 
 from google.genai import types
 
@@ -341,7 +342,7 @@ async def run_query_members(mongo: MongoConnector, args: dict) -> dict:
     Береться лише те, що є в декларації: MCP-клієнт може надіслати будь-що.
     """
     args = {k: v for k, v in args.items() if v not in (None, "")}
-    query = {k: str(args[k]) for k in MEMBER_FILTERS if k in args}
+    query: dict[str, Any] = {k: str(args[k]) for k in MEMBER_FILTERS if k in args}
     if group_by := args.get("group_by"):
         if group_by not in MEMBER_FILTERS:
             return {"error": f"group_by — одне з: {', '.join(MEMBER_FILTERS)}"}
