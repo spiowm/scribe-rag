@@ -1,18 +1,12 @@
 """Де шукати: що завжди, диски людини з перемикачами й диски без доступу."""
 
-import logging
-
 from aiogram import F, Router, types
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
-from aiogram.types import InputRichMessage
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from src import rich
 from src.api_client import ApiClient
 from src.handlers.access import GROUP_PREFIX
-
-logger = logging.getLogger(__name__)
 
 router = Router()
 
@@ -79,22 +73,8 @@ def render(view: dict) -> tuple[str, types.InlineKeyboardMarkup | None]:
 
 
 async def show(message: types.Message, view: dict, edit: bool = False) -> None:
-    """Як у /access: якщо Телеграм markdown не прийняв — той самий текст без
-    розмітки."""
     text, kb = render(view)
-    send = message.edit_text if edit else message.reply_rich
-    try:
-        await send(
-            rich_message=InputRichMessage(markdown=rich.prepare(text)),
-            reply_markup=kb,
-        )
-    except TelegramBadRequest as exc:
-        if "message is not modified" in str(exc):
-            return
-        logger.warning("/drives: markdown не розібрався", exc_info=True)
-        await send(
-            rich_message=InputRichMessage(html=rich.plain(text)), reply_markup=kb
-        )
+    await rich.send(message.edit_text if edit else message.reply_rich, text, kb)
 
 
 @router.message(Command("drives"))

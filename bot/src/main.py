@@ -2,6 +2,7 @@ import asyncio
 import logging
 
 from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
 from aiogram.types import (
     BotCommand,
     BotCommandScopeAllPrivateChats,
@@ -18,6 +19,7 @@ from src.handlers import (
     digest,
     documents,
     drives,
+    errors,
     inline_choice,
     onboarding,
     rating,
@@ -28,12 +30,17 @@ from src.sender import Sender
 
 logging.basicConfig(level=logging.INFO)
 
-bot = Bot(token=settings.BOT_TOKEN)
+bot = Bot(
+    token=settings.BOT_TOKEN,
+    # Питання могли видалити, поки бот думав: відповідь іде без цитати.
+    default=DefaultBotProperties(allow_sending_without_reply=True),
+)
 dp = Dispatcher()
 # У групах і каналах доступний лише інлайн-пошук.
 dp.update.outer_middleware(PrivateOnly())
 dp.update.outer_middleware(Sender())
 
+dp.include_router(errors.router)
 dp.include_router(commands.router)
 dp.include_router(onboarding.router)
 dp.include_router(rating.router)
@@ -95,6 +102,7 @@ async def on_startup(dispatcher: Dispatcher, bot: Bot) -> None:
 
 async def on_shutdown(dispatcher: Dispatcher) -> None:
     dispatcher["digest_task"].cancel()
+    await chat.stop()
     await dispatcher["api_client"].close()
 
 
@@ -103,7 +111,7 @@ dp.shutdown.register(on_shutdown)
 
 
 async def main():
-    await dp.start_polling(bot, drop_pending_updates=True)
+    await dp.start_polling(bot)
 
 
 if __name__ == "__main__":

@@ -1,20 +1,15 @@
 """Адмінка доступів: права дисків і експорти Google-груп."""
 
 import html
-import logging
 from datetime import datetime
 
 from aiogram import Bot, F, Router, types
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
-from aiogram.types import InputRichMessage
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from src import rich
 from src.api_client import ApiClient
 from src.config import settings
-
-logger = logging.getLogger(__name__)
 
 router = Router()
 router.message.filter(F.from_user.id == settings.ADMIN_TELEGRAM_ID)
@@ -117,22 +112,9 @@ def render(data: dict) -> str:
 
 
 async def show(message: types.Message, text: str, edit: bool = False) -> None:
-    """Rich-повідомлення з таблицями; якщо Телеграм markdown не прийняв —
-    той самий текст без розмітки, щоб власник побачив хоч щось."""
-    send = message.edit_text if edit else message.reply_rich
-    try:
-        await send(
-            rich_message=InputRichMessage(markdown=rich.prepare(text)),
-            reply_markup=keyboard(),
-        )
-    except TelegramBadRequest as exc:
-        if "message is not modified" in str(exc):
-            return  # «Оновити» двічі за хвилину: права ті самі
-        logger.warning("/access: markdown не розібрався", exc_info=True)
-        await send(
-            rich_message=InputRichMessage(html=rich.plain(text)),
-            reply_markup=keyboard(),
-        )
+    await rich.send(
+        message.edit_text if edit else message.reply_rich, text, keyboard()
+    )
 
 
 def keyboard() -> types.InlineKeyboardMarkup:

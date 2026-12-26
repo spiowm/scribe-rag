@@ -39,16 +39,16 @@ TOOLS = {
 }
 
 
-async def alert(bot: Bot, message: types.Message, reason: str, question: str) -> None:
+async def alert(
+    bot: Bot, user: types.User | None, reason: str, question: str
+) -> None:
     """Каже власнику, що комусь не відповіли.
 
-    AGY_FALLBACK_TO_API вимкнений, тож збій це не дорожча відповідь, а
-    відсутня: юзер бачить «спробуй пізніше». Без цього про таке дізнаєшся
-    лише зі скарги, та й то не завжди.
+    Запасного API немає, тож людина бачить лише «спробуй пізніше», а скаржаться
+    на це рідко.
     """
     if settings.ADMIN_TELEGRAM_ID is None:
         return
-    user = message.from_user
     who = (
         f"@{user.username}"
         if user and user.username

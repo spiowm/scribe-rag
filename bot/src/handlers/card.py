@@ -9,6 +9,7 @@ from aiogram.exceptions import TelegramAPIError
 
 from src.api_client import ApiClient
 from src.handlers.chat import ask
+from src.handlers.errors import FAILED
 
 logger = logging.getLogger(__name__)
 
@@ -50,5 +51,5 @@ async def ask_about_card(
                 logger.debug("/start не видалився", exc_info=True)
         await ask(message, question, api_client, bot, source="infobook", reply_to=asked)
         return True
-    await message.reply("Вибач, зараз не можу відповісти. Спробуй трохи пізніше.")
+    await message.reply(FAILED)
     return True
