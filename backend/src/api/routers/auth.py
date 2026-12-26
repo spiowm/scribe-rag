@@ -44,17 +44,9 @@ async def link(
     if member is None:
         raise HTTPException(403, "not_a_member")
 
-    user = await users.get_user_by_telegram_id(db, body.telegram_id)
-    if user is None:
-        user = User(telegram_id=body.telegram_id)
-        db.add(user)
-    user.telegram_username = body.telegram_username or ""
-    user.first_name = member.get("first_name") or ""
-    user.last_name = member.get("last_name") or ""
-    user.phone_number = phone
-    user.linked_via = "phone"
-    await db.commit()
-    return user
+    return await users.link(
+        db, body.telegram_id, body.telegram_username or "", member, phone
+    )
 
 
 @router.post("/me", response_model=UserResponse)

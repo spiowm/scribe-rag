@@ -48,6 +48,30 @@ async def recognise(
     return user
 
 
+async def link(
+    db: AsyncSession, telegram_id: int, username: str, member: dict, phone: str
+) -> User:
+    """Прив'язує акаунт до члена, чий номер підтверджено. Одним запитом, бо
+    кнопку з номером натискають і двічі поспіль."""
+    values = {
+        "telegram_username": username,
+        "first_name": member.get("first_name") or "",
+        "last_name": member.get("last_name") or "",
+        "phone_number": phone,
+        "linked_via": "phone",
+    }
+    user = await db.scalar(
+        insert(User)
+        .values(telegram_id=telegram_id, **values)
+        .on_conflict_do_update(index_elements=[User.telegram_id], set_=values)
+        .returning(User),
+        execution_options={"populate_existing": True},
+    )
+    await db.commit()
+    assert user is not None  # рядок є після вставки й після оновлення
+    return user
+
+
 async def refresh_username(db: AsyncSession, user: User, username: str) -> None:
     """Запам'ятовує нік, з яким людина звернулась. Порожній — ніка вже немає."""
     if username != user.telegram_username:

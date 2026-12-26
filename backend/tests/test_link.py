@@ -2,7 +2,7 @@
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
@@ -10,52 +10,59 @@ from fastapi import HTTPException
 from src.api.routers import auth
 from src.api.schemas import LinkRequest
 from src.models.user import User
+from tests.postgres import database, needs_postgres
 
-OLENA = {"first_name": "Олена", "last_name": "Прикладенко"}
-MEMBERS = {"0671234567": OLENA}
-
-
-def link(monkeypatch, user: User | None, phone="+38 067 123-45-67"):
-    monkeypatch.setattr(
-        auth.users, "get_user_by_telegram_id", AsyncMock(return_value=user)
-    )
-    db = SimpleNamespace(add=Mock(), commit=AsyncMock())
-    mongo = SimpleNamespace(find_member_by_phone=AsyncMock(side_effect=MEMBERS.get))
-    body = LinkRequest(telegram_id=7, telegram_username="olena", phone=phone)
-    return asyncio.run(auth.link(body, mongo, db)), db
+MEMBERS = {"0671234567": {"first_name": "Олена", "last_name": "Прикладенко"}}
 
 
-def test_new_account_is_linked(monkeypatch):
-    user, db = link(monkeypatch, None)
-    db.add.assert_called_once_with(user)
-    assert (user.telegram_id, user.phone_number) == (7, "0671234567")
+def directory():
+    return SimpleNamespace(find_member_by_phone=AsyncMock(side_effect=MEMBERS.get))
 
 
-def test_phone_corrects_an_account_recognised_by_nick(monkeypatch):
-    taras = User(
-        telegram_id=7,
-        telegram_username="zrazok",
-        first_name="Тарас",
-        last_name="Зразок",
-        phone_number="0670000000",
-        linked_via="nick",
-    )
-    user, db = link(monkeypatch, taras)
-    assert user is taras
-    assert (user.first_name, user.phone_number) == ("Олена", "0671234567")
-    assert user.linked_via == "phone"
-    db.add.assert_not_called()
-    db.commit.assert_awaited_once()
+def request(phone: str) -> LinkRequest:
+    return LinkRequest(telegram_id=7, telegram_username="olena", phone=phone)
 
 
-def test_unknown_phone_changes_nothing(monkeypatch):
+@needs_postgres
+@pytest.mark.parametrize("recognised_by_nick", [True, False])
+def test_phone_decides_who_it_is(recognised_by_nick):
+    async def main():
+        async with database() as sessions:
+            if recognised_by_nick:
+                async with sessions() as db:
+                    db.add(
+                        User(
+                            telegram_id=7,
+                            telegram_username="zrazok",
+                            first_name="Тарас",
+                            last_name="Зразок",
+                            phone_number="0670000000",
+                            linked_via="nick",
+                        )
+                    )
+                    await db.commit()
+
+            async def tap() -> User:
+                async with sessions() as db:
+                    return await auth.link(
+                        request("+38 067 123-45-67"), directory(), db
+                    )
+
+            # два дотики до кнопки поспіль
+            return await asyncio.gather(tap(), tap())
+
+    for user in asyncio.run(main()):
+        assert (user.first_name, user.phone_number) == ("Олена", "0671234567")
+        assert user.linked_via == "phone"
+
+
+def test_unknown_phone_changes_nothing():
     with pytest.raises(HTTPException, match="not_a_member"):
-        link(monkeypatch, None, phone="+380990000000")
+        asyncio.run(auth.link(request("+380990000000"), directory(), AsyncMock()))
 
 
 def test_linked_account_without_a_directory_entry_is_asked_for_a_phone():
-    mongo = SimpleNamespace(find_member_by_phone=AsyncMock(side_effect=MEMBERS.get))
     with pytest.raises(HTTPException, match="not_linked"):
-        asyncio.run(auth.me(SimpleNamespace(phone_number="0670000000"), mongo))
+        asyncio.run(auth.me(SimpleNamespace(phone_number="0670000000"), directory()))
     known = SimpleNamespace(phone_number="0671234567")
-    assert asyncio.run(auth.me(known, mongo)) is known
+    assert asyncio.run(auth.me(known, directory())) is known

@@ -99,7 +99,8 @@ class ScribeOAuthProvider(
     async def exchange_authorization_code(
         self, client: OAuthClientInformationFull, authorization_code: AuthorizationCode
     ) -> TokenResponse:
-        self.codes.pop(authorization_code.code, None)  # код одноразовий
+        if self.codes.pop(authorization_code.code, None) is None:
+            raise TokenError("invalid_grant", "authorization code already used")
         assert authorization_code.subject is not None  # його ставить сторінка входу
         access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         now = datetime.now(UTC)

@@ -1,33 +1,20 @@
-"""Вхід MCP-клієнта від реєстрації до відкликання — на справжньому Postgres.
-
-Тести створюють і видаляють власну базу, тож сервер має бути одноразовий:
-запускаються лише з `DISPOSABLE_POSTGRES=1`, як у CI.
-"""
+"""Вхід MCP-клієнта від реєстрації до відкликання токена."""
 
 import asyncio
 import base64
 import hashlib
-import os
 import secrets
-from contextlib import asynccontextmanager
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
-import pytest
-from sqlalchemy import text
-from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from src.config import settings
-from src.models.base import Base
 from src.models.user import User
 from src.public import login, mcp_server, oauth
 from src.public.app import app
 from src.repository import login_codes
+from tests.postgres import database, needs_postgres
 
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("DISPOSABLE_POSTGRES"), reason="немає одноразового Postgres"
-)
 
 CALLBACK = "https://client.example/callback"
 HEADERS = {"Accept": "application/json, text/event-stream"}
@@ -41,26 +28,6 @@ INITIALIZE = {
         "clientInfo": {"name": "test", "version": "1"},
     },
 }
-
-
-@asynccontextmanager
-async def database():
-    """Порожня база зі схемою; після тесту видаляється."""
-    name = f"test_{secrets.token_hex(6)}"
-    url = make_url(settings.POSTGRES_URL)
-    server = create_async_engine(url, isolation_level="AUTOCOMMIT")
-    async with server.connect() as connection:
-        await connection.execute(text(f"create database {name}"))
-    engine = create_async_engine(url.set(database=name))
-    try:
-        async with engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
-        yield async_sessionmaker(engine, expire_on_commit=False)
-    finally:
-        await engine.dispose()
-        async with server.connect() as connection:
-            await connection.execute(text(f"drop database {name}"))
-        await server.dispose()
 
 
 class Client:
@@ -99,18 +66,19 @@ class Client:
         back = await self.http.post(
             "/login", data={"pending": self._query(page, "pending"), "code": code}
         )
-        reply = await self.http.post(
-            "/token",
-            data={
-                "grant_type": "authorization_code",
-                "client_id": self.id,
-                "code": self._query(back, "code"),
-                "redirect_uri": CALLBACK,
-                "code_verifier": verifier,
-            },
+        exchange = {
+            "grant_type": "authorization_code",
+            "client_id": self.id,
+            "code": self._query(back, "code"),
+            "redirect_uri": CALLBACK,
+            "code_verifier": verifier,
+        }
+        replies = await asyncio.gather(
+            *(self.http.post("/token", data=exchange) for _ in range(3))
         )
-        assert reply.status_code == 200, reply.text
-        return reply.json()
+        # Код одноразовий, навіть коли його обмінюють кількома запитами водночас.
+        assert sorted(r.status_code for r in replies) == [200, 400, 400]
+        return next(r.json() for r in replies if r.status_code == 200)
 
     @staticmethod
     def _query(response: httpx.Response, name: str) -> str:
@@ -135,6 +103,7 @@ class Client:
         return reply.status_code
 
 
+@needs_postgres
 def test_login_refresh_and_revoke(monkeypatch):
     async def main():
         async with database() as sessions:
