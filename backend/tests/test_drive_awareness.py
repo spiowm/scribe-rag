@@ -4,7 +4,7 @@ import asyncio
 from types import SimpleNamespace
 
 from src.generation import sources
-from src.generation.prompts import drive_context
+from src.generation.prompts import BOT_PROMPT, drive_context, user_context
 from src.repository import access
 from src.repository.access import DriveFacts
 
@@ -231,6 +231,16 @@ def tag(monkeypatch, reply: str, places=PLACES) -> tuple[str, list]:
 
     monkeypatch.setattr(sources.documents, "places", fake_places)
     return asyncio.run(sources.tag_sources(None, reply, facts())), asked  # pyright: ignore[reportArgumentType]
+
+
+def test_sources_block_from_the_prompt_is_recognised():
+    """Зразок блоку в промпті й шаблон, що його шукає, міняються лише разом."""
+    assert sources.BLOCK.search(BOT_PROMPT)
+
+
+def test_past_board_role_is_shown_in_any_spelling():
+    past = ["VP for IT 2020", *(f"Core Team {year}" for year in range(2010, 2020))]
+    assert "VP for IT 2020" in user_context({"past_positions": past})
 
 
 def test_sources_get_drive_labels_and_searched_line(monkeypatch):

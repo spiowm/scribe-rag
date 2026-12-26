@@ -3,6 +3,8 @@
 # осередку й глосарій. MCP-клієнтам іде лише вижимка правил —
 # MCP_SEARCH_RULES: персона й формат Telegram їм не потрібні.
 
+from src.connectors.mongo import vp_short
+
 ROLE = """
 Ти — асистент BEST Lviv у Telegram. Відповідаєш членам осередку українською, на «ти».
 Допомагаєш не лише шукати, а й робити роботу: організовувати івенти, планувати,
@@ -296,7 +298,7 @@ def user_context(member: dict | None) -> str:
         # у перших шести вона лише в 11 людей із 27, в останніх — у 21. Тому
         # бордівські показуємо завжди, а решту місць віддаємо найсвіжішим.
         board_kw = ("president", "treasurer", "secretary", "vp4")
-        board = [x for x in past if any(k in x.lower() for k in board_kw)]
+        board = [x for x in past if any(k in vp_short(x).lower() for k in board_kw)]
         recent = [x for x in reversed(past) if x not in board]
         shown = board + recent[: max(0, 6 - len(board))]
         hidden = len(past) - len(shown)
