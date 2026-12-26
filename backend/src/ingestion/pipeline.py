@@ -14,6 +14,7 @@
 import asyncio
 import logging
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from google import genai
@@ -29,6 +30,7 @@ from src.ingestion.extractors import gemini_text
 from src.ingestion.readers import READERS, needs_ocr, readable
 from src.ingestion.schemas import GENERAL, ChunkMetadata
 from src.ingestion.sheets import HEAD, table_summary
+from src.models.document import Document
 from src.repository import documents
 from src.vectorstore.qdrant import QdrantRepository
 
@@ -365,9 +367,16 @@ async def index(
     if moved:
         await qdrant.set_scopes(moved)
 
+    docs = await documents.load(db, stale & set(wanted))
+    # У потоці: на тисячах документів нарізка зупинила б відповіді на десятки секунд
+    nodes = await asyncio.to_thread(_chunk, docs)
+    return await qdrant.reindex(fresh_nodes=nodes, stale_ids=stale)
+
+
+def _chunk(docs: Sequence[Document]) -> list[TextNode]:
     chunker = Chunker()
     nodes: list[TextNode] = []
-    for doc in await documents.load(db, stale & set(wanted)):
+    for doc in docs:
         metadata = ChunkMetadata(
             source=doc.source,
             source_id=doc.source_id,
@@ -390,4 +399,4 @@ async def index(
             nodes.extend(chunker.chunk_table(summary or doc.text, metadata))
             continue
         nodes.extend(chunker.chunk(doc.summary or doc.text, metadata))
-    return await qdrant.reindex(fresh_nodes=nodes, stale_ids=stale)
+    return nodes
