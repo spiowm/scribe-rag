@@ -146,6 +146,16 @@ def test_search_runs_with_the_asker_scopes_and_is_paged(monkeypatch, reply):
     assert len(reply.journal["calls"]) == 1 and reply.journal["steps"] == 2
 
 
+def test_letters_keep_their_numbers_across_pages():
+    letters = [
+        {"source_id": str(n), "title": f"Л{n}", "text": "ї" * 2000} for n in range(1, 6)
+    ]
+    pages = agent_mcp.pages("search_mail", {}, {"results": letters, "total": 5})
+    assert len(pages) == 3
+    assert "показано 3–4" in pages[1] and 'index="3"' in pages[1]
+    assert 'index="5"' in pages[2]
+
+
 def test_token_works_only_during_its_own_reply(reply):
     kept = {}
 

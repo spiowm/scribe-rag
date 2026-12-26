@@ -225,7 +225,11 @@ class RagChain:
         )
 
     async def _dispatch(
-        self, fc, scopes: list[str], limits: tools.Limits = LIMITS
+        self,
+        fc,
+        scopes: list[str],
+        limits: tools.Limits = LIMITS,
+        drop_seen: bool = True,
     ) -> dict:
         args = dict(fc.args or {})
         run = current_run()
@@ -283,7 +287,7 @@ class RagChain:
         if "error" in result:
             # Той самий виклик після збою має право на ще одну спробу.
             del seen[key]
-        if repeated := _drop_seen_chunks(run, result):
+        if drop_seen and (repeated := _drop_seen_chunks(run, result)):
             entry["repeated_chunks"] = repeated
         _note_result(entry, result)
         return result
@@ -400,6 +404,8 @@ class RagChain:
                         types.FunctionCall(name=name, args=args),
                         scopes,
                         agent_mcp.LIMITS,
+                        # Фрагмент міг лишитись на сторінці, яку модель не відкрила.
+                        drop_seen=False,
                     )
                 )
             try:

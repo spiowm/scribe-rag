@@ -105,12 +105,13 @@ def mail_as_text(result: dict, per_page: int) -> str:
     if not results:
         return ""
     blocks = []
-    first = (result.get("page", 1) - 1) * per_page
+    # `skip` — скільки листів цієї сторінки вже віддано (`agent_mcp.pages`)
+    first = (result.get("page", 1) - 1) * per_page + result.get("skip", 0)
     shown = f"показано {first + 1}–{first + len(results)}"
     if "total" in result:
         blocks.append(f"Усього листів: {result['total']}, {shown}.")
     elif first:
-        blocks.append(f"Сторінка {result['page']}, {shown}.")
+        blocks.append(f"Сторінка {result.get('page', 1)}, {shown}.")
     for index, item in enumerate(results, first + 1):
         head = _attrs(
             index=index,
