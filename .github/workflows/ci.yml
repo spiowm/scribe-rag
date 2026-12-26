@@ -30,6 +30,7 @@ jobs:
       POSTGRES_HOST: localhost
       POSTGRES_PASSWORD: ci
       QDRANT_HOST: localhost
+      DISPOSABLE_POSTGRES: "1"
       PYTHONPATH: .
       # Обов'язкові поля налаштувань; тести до цих сервісів не звертаються.
       GEMINI_API_KEY: x

@@ -10,6 +10,7 @@ from mcp.server.auth.provider import (
     AuthorizationParams,
     OAuthAuthorizationServerProvider,
     RefreshToken,
+    TokenError,
 )
 from mcp.shared.auth import OAuthClientInformationFull
 from mcp.shared.auth import OAuthToken as TokenResponse
@@ -36,9 +37,7 @@ class Pending:
     client_id: str
     params: AuthorizationParams
     expires_at: float
-    # Назва, яку клієнт сам вказав при реєстрації (DCR): показується на
-    # сторінці входу поруч із хостом перенаправлення, щоб людина бачила, кому
-    # віддає доступ.
+    # Назва, яку клієнт сам вказав при реєстрації (DCR); її показує сторінка входу.
     client_name: str | None = None
 
 
@@ -178,11 +177,13 @@ class ScribeOAuthProvider(
         now = datetime.now(UTC)
         async with async_session_maker() as db:
             row = await db.scalar(
-                select(OAuthToken).where(
-                    OAuthToken.refresh_hash == _hash(refresh_token.token)
-                )
+                select(OAuthToken)
+                .where(OAuthToken.refresh_hash == _hash(refresh_token.token))
+                .with_for_update()
             )
-            assert row is not None  # SDK щойно знайшов його через load_refresh_token
+            if row is None:
+                # Клієнт оновлює токен двома запитами водночас, і цей другий.
+                raise TokenError("invalid_grant", "refresh token already used")
             # Ротація: той самий рядок, нові хеші — старі токени більше не діють.
             row.access_hash = _hash(access)
             row.access_expires_at = now + ACCESS_TTL
