@@ -58,6 +58,7 @@ def term_forms(term: str) -> list[str]:
 
 
 QDRANT_TIMEOUT = 30  # секунд
+UPSERT_BATCH = 128
 VECTOR_SIZE = 3072  # gemini-embedding-2
 # Найбільша частота назви, за якої для неї ще йде окремий запит. Стала, а
 # не 4 × limit: інакше MCP з limit 8 відкидав прізвища, які бот з limit 25
@@ -332,8 +333,8 @@ class QdrantRepository:
         current = await self._current_collection()
         new = await self._create_collection()
         copied = await self._copy_points(current, new, stale_ids) if current else 0
-        added = await self._upsert_nodes(new, fresh_nodes)
-        total = copied + added
+        await self._upsert(new, points)
+        total = copied + len(points)
 
         if current:
             before = (await self.qdrant_client.get_collection(current)).points_count
@@ -348,7 +349,7 @@ class QdrantRepository:
             await self._cleanup_old_collections()
         except Exception:
             logger.exception("не вдалось прибрати старі колекції")
-        return copied + added
+        return total
 
     async def _create_collection(self) -> str:
         # мілісекунди: дві колекції в ту саму секунду (створення на старті й
@@ -407,18 +408,16 @@ class QdrantRepository:
         """Копіює точки з однієї колекції в іншу, крім документів зі stale_ids."""
         total_copied = 0
         offset = None
-        batch_size = 128  # такий самий розмір батчу, як і в _upsert_nodes
 
         while True:
             records, next_offset = await self.qdrant_client.scroll(
                 collection_name=src,
                 offset=offset,
-                limit=batch_size,
+                limit=UPSERT_BATCH,
                 with_payload=True,
                 with_vectors=True,
             )
 
-            # Відкидаємо точки, чий документ застарів чи оновлюється
             valid_points = [
                 PointStruct(id=r.id, vector=r.vector, payload=r.payload)
                 for r in records
@@ -438,36 +437,26 @@ class QdrantRepository:
 
         return total_copied
 
-    async def _upsert_nodes(self, collection_name: str, nodes: list[TextNode]) -> int:
+    async def _embed(self, nodes: list[TextNode]) -> list[PointStruct]:
         if not nodes:
-            return 0
-
-        points: list[PointStruct] = []
-
+            return []
         texts = [node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes]
         vectors = await self.embedding_model.aget_text_embedding_batch(texts)
-
-        for i, node in enumerate(nodes):
-            payload = ChunkPayload(
-                text=node.text,
-                **node.metadata,
+        return [
+            PointStruct(
+                id=node.node_id,
+                vector=vector,
+                payload=ChunkPayload(text=node.text, **node.metadata).model_dump(),
             )
-            points.append(
-                PointStruct(
-                    id=node.node_id,
-                    vector=vectors[i],
-                    payload=payload.model_dump(),
-                )
-            )
+            for node, vector in zip(nodes, vectors, strict=True)
+        ]
 
-        batch_size = 128
-        for i in range(0, len(points), batch_size):
+    async def _upsert(self, collection_name: str, points: list[PointStruct]) -> None:
+        for i in range(0, len(points), UPSERT_BATCH):
             await self.qdrant_client.upsert(
                 collection_name=collection_name,
-                points=points[i : i + batch_size],
+                points=points[i : i + UPSERT_BATCH],
             )
-
-        return len(points)
 
     async def _cleanup_old_collections(self) -> int:
         """Видаляє старі колекції цього аліасу, крім поточної.
