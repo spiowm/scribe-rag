@@ -101,8 +101,8 @@ services:
       INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:?задай INTERNAL_API_TOKEN, однаковий для backend і bot}"
       # Coolify дописує кожному сервісу `env_file` з усіма змінними застосунку,
       # а `environment` має пріоритет. Секрети інших сервісів тому перекрито
-      # явно. Непорожнім рядком: порожній Coolify 4.1.2 замінює значенням
-      # змінної з панелі.
+      # явно, тут і в `mcp`. Непорожнім рядком: порожній Coolify замінює
+      # значенням змінної з панелі.
       POSTGRES_PASSWORD: unused
       NOTION_TOKEN: unused
       GEMINI_API_KEY: unused
@@ -141,11 +141,7 @@ services:
       GOOGLE_DRIVE_FULL_MEMBERS_GROUP: ${GOOGLE_DRIVE_FULL_MEMBERS_GROUP:-}
       GOOGLE_DRIVE_ADMIN_GROUP: ${GOOGLE_DRIVE_ADMIN_GROUP:-}
       GOOGLE_DRIVE_PAUSED_IDS: ${GOOGLE_DRIVE_PAUSED_IDS:-}
-      # Публічному сервісу секрети Notion, Drive, R2, бота й внутрішнього API
-      # не потрібні, а контейнер відкритий в інтернет. Coolify однаково
-      # дописує `env_file` з усіма змінними застосунку, тому їх перекрито явно
-      # (`environment` має пріоритет над `env_file`). Непорожнім рядком:
-      # порожній Coolify 4.1.2 замінює значенням змінної з панелі.
+      # Контейнер відкритий в інтернет: зайвих секретів у ньому бути не має.
       NOTION_TOKEN: unused
       GOOGLE_DRIVE_CREDENTIALS_JSON: unused
       GMAIL_TOKEN_JSON: unused

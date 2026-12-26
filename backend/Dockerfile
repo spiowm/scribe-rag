@@ -51,7 +51,7 @@ ENV HOME=/home/app \
 
 EXPOSE 8000
 
-# Стартуємо root-ом: ентрипойнт прибирає /.dockerenv і сам переходить на app.
+# Старт від root: entrypoint прибирає /.dockerenv і сам переходить на app.
 ENTRYPOINT ["/app/docker/entrypoint.sh"]
 # uvicorn в один процес: BUSY і AGY_SEMAPHORE живуть у памʼяті процесу.
 # --no-dev: `uv run` синхронізує середовище з типовими групами, тобто й з dev
