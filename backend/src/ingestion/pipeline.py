@@ -62,8 +62,12 @@ class Extracted:
 def nfc(text: str) -> str:
     """Частина назв на дисках — у формі NFD: «й» = «и» + окремий знак (U+0306).
     Така назва не збігається з тим самим словом, набраним звичайно, ні в пошуку за
-    точним словом, ні в порівнянні рядків. NFC зводить усе до однієї форми."""
-    return unicodedata.normalize("NFC", text)
+    точним словом, ні в порівнянні рядків. NFC зводить усе до однієї форми.
+
+    Символ `\\0` і половинки сурогатних пар, які віддають читачі, Postgres не
+    приймає: один такий файл зупиняв би весь синк."""
+    pairs = text.replace("\0", "").encode("utf-16", "surrogatepass")
+    return unicodedata.normalize("NFC", pairs.decode("utf-16", "replace"))
 
 
 def _temporary(exc: Exception) -> bool:
