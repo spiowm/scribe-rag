@@ -169,7 +169,7 @@ async def wait_for_answer(
 
     async def draft() -> None:
         """Чернетка з етапом і секундами. Її збій не має валити відповідь."""
-        shown = f"{state} · {int(time.monotonic() - started)} с"
+        shown = f"{html.escape(state)} · {int(time.monotonic() - started)} с"
         try:
             await bot.send_rich_message_draft(
                 chat_id=message.chat.id,

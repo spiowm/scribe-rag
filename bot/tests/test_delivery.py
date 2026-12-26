@@ -94,6 +94,17 @@ def test_failure_is_told_to_the_person_and_the_owner(sending, api):
     chat.alert.assert_awaited_once()
 
 
+def test_status_text_is_not_markup():
+    message = question()
+    draft = AsyncMock()
+    api = backend({"type": "status", "text": "Пошук: Q&A <b>…"}, REPLY)
+    bot = SimpleNamespace(id=1, send_rich_message_draft=draft)
+    asyncio.run(chat.handle_chat(message, api, bot=bot))
+    shown = [call.kwargs["rich_message"].html for call in draft.await_args_list]
+    assert any("Q&amp;A &lt;b&gt;" in html for html in shown)
+    assert not any("Q&A" in html for html in shown)
+
+
 def test_second_question_gets_a_reaction_and_no_alert():
     message = question()
     ask(message, backend(error=http_error(429)))
