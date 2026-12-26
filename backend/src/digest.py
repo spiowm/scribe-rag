@@ -144,14 +144,16 @@ async def new_documents(
     db: AsyncSession, scopes: list[str], since: datetime, until: datetime
 ) -> list[Document]:
     """Документи, що з'явились за період. Перевіряється й дата правки: старий
-    диск, щойно під'єднаний до індексу, — не новини."""
+    диск, щойно під'єднаний до індексу, — не новини. Запас у тиждень потрібен,
+    бо в індекс файл потрапляє із синком, пізніше за правку."""
+    edited_since = (since - PERIOD).astimezone(UTC)
     rows = await db.scalars(
         select(Document)
         .where(
             Document.scope.in_(scopes),
             Document.created_at >= since,
             Document.created_at < until,
-            Document.last_edited >= since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S"),
+            Document.last_edited >= edited_since.strftime("%Y-%m-%dT%H:%M:%S"),
             func.length(func.trim(Document.text)) >= MIN_DRIVE_CHARS,
         )
         .order_by(Document.last_edited.desc())
