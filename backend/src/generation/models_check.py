@@ -36,6 +36,7 @@ async def agy_models() -> set[str]:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=60)
     except TimeoutError:
         proc.kill()
+        await proc.wait()
         raise
     if proc.returncode:
         raise RuntimeError(out.decode(errors="replace")[-300:])
