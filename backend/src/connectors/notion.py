@@ -79,8 +79,8 @@ class NotionConnector:
     async def resolve_paths(self, pages: list[NotionPage]) -> None:
         """Ставить path = назва батьківської сторінки.
 
-        Викликати лише для тих, що йдуть на переіндексацію: на всі 323
-        сторінки це ~720 запитів blocks.retrieve.
+        Викликати лише для тих, що йдуть на переіндексацію: на сторінку йде
+        кілька запитів blocks.retrieve.
         """
         for page in pages:
             raw = self._raw.get(page.id) or {}
@@ -108,8 +108,7 @@ class NotionConnector:
         return database, rows, path
 
     async def fetch_all_pages(self) -> list[NotionPage]:
-        """Бере всі сторінки з Notion (без сторінок з баз данних)"""
-
+        """Бере всі сторінки з Notion, крім рядків баз даних."""
         pages = await async_collect_paginated_api(
             self.notion.search,
             filter={

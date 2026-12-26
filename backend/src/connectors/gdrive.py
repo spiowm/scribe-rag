@@ -155,9 +155,8 @@ class GDriveConnector:
 
         Від ярлика лишаються лише назва й місце: дата зміни, розмір і, головне,
         `driveId` — від цілі. Інакше файл з `Boards`, на який стоїть ярлик на
-        відкритішому диску, отримав би мітку доступу того диска (знайшло рев'ю
-        08.11: ярлики на бюджети `Boards` лежать на `Leisure events`), а зміни
-        цілі синк не бачив би, бо дата ярлика не міняється.
+        відкритішому диску, отримав би мітку доступу того диска, а зміни цілі
+        синк не бачив би, бо дата ярлика не міняється.
         Недосяжна ціль (видалена, без доступу) пропускається.
         """
         sem = asyncio.Semaphore(10)
@@ -326,13 +325,10 @@ class GDriveConnector:
                     name = item.get("name", "")
                     child_path = f"{prefix}/{name}" if prefix else name
 
-                    #  1. Якщо це папка — йдемо в неї глибше
                     if mine == self.FOLDER:
                         if item_id and item_id not in seen:
                             seen.add(item_id)
                             next_level.append((item_id, child_path))
-
-                    # 2. Якщо це ярлик (shortcut)
                     elif mine == self.SHORTCUT:
                         details = item.get("shortcutDetails") or {}
                         target_id = details.get("targetId")
@@ -349,8 +345,6 @@ class GDriveConnector:
                                 folder_shortcuts.append(folder)
                         else:
                             shortcut_files.append((item, prefix))
-
-                    # 3. Звичайний файл — зберігаємо
                     else:
                         files.append({**item, "path": prefix})
 
