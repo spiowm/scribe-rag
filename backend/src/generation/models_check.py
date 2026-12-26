@@ -1,24 +1,23 @@
-"""Чи існують моделі з конфігу (A2).
+"""Чи існують моделі з конфігу.
 
 Google прибирає моделі без попередження, і збій тихий: agy з невідомою
-моделлю просто мовчить, а бот відмовляє через ~4 хвилини двох спроб; OCR
-мовчки падає на текст pdfium. Перевірка на старті й раз на кілька годин
+моделлю просто мовчить до тайм-ауту, а OCR мовчки падає на текст pdfium. Перевірка на старті й раз на кілька годин
 кладе висновок сюди, а ланцюг на відомо відсутній моделі відмовляє одразу і
 з причиною, яку бот перешле власнику.
 """
 
 import asyncio
 import logging
-import os
 
 from google import genai
 
 from src.config import settings
+from src.generation.agy_process import agy_env
 
 logger = logging.getLogger(__name__)
 
-# Останній висновок: {що: проблема}. Порожньо — усе на місці або ще не
-# перевіряли; памʼять процесу, бо після рестарту перевірка біжить знову.
+# Останній висновок: {що: проблема}. Порожньо — усе на місці або перевірки ще
+# не було.
 PROBLEMS: dict[str, str] = {}
 # Причина відмовляти одразу: модель agy відомо відсутня. Окремо від PROBLEMS,
 # щоб поведінкою керував висновок перевірки, а не формулювання повідомлення.
@@ -29,7 +28,7 @@ async def agy_models() -> set[str]:
     proc = await asyncio.create_subprocess_exec(
         settings.AGY_BIN,
         "models",
-        env={**os.environ, "HOME": settings.AGY_HOME},
+        env=agy_env(settings.AGY_HOME),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
     )
@@ -63,7 +62,7 @@ async def check(client: genai.Client) -> dict[str, str]:
             elif settings.AGY_MODEL not in available:
                 blocked = problems["AGY_MODEL"] = (
                     f"agy не знає {settings.AGY_MODEL}; є: "
-                    + ", ".join(sorted(m for m in available if "flash" in m))
+                    + ", ".join(sorted(available))
                 )
         except Exception as exc:  # noqa: BLE001 — перевірка не валить застосунок
             problems["AGY_MODEL"] = f"agy models не відповів: {exc!r}"[:300]
