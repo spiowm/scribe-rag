@@ -300,7 +300,9 @@ async def process_message_stream(
                 + "\n"
             )
         except Exception as exc:  # noqa: BLE001
-            yield json.dumps({"type": "error", "text": str(exc)}) + "\n"
+            logger.exception("відповідь не вдалась")
+            text = str(exc) or type(exc).__name__
+            yield json.dumps({"type": "error", "text": text}) + "\n"
         finally:
             free_slot(user.id)
             for pending_task in (media, getter, task):
