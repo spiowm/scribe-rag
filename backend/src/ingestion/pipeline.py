@@ -291,18 +291,24 @@ async def extract_gdrive(
     # Малі файли першими: у них більшість тексту, а важкі — здебільшого дизайн.
     to_process.sort(key=lambda f: int(f.get("size", 0)))
     batch: list[dict] = []
-    for next_done in asyncio.as_completed([guarded(f) for f in to_process]):
-        f, res = await next_done
-        if isinstance(res, BaseException):
-            out.failed += 1
-            logger.warning("не вдалось обробити %s: %s", f["name"], res)
-            continue
-        out.rows.append(res)
-        batch.append(res)
-        if len(batch) >= 20:
-            await documents.upsert_documents(db, batch)
-            batch = []
-    await documents.upsert_documents(db, batch)
+    tasks = [asyncio.create_task(guarded(f)) for f in to_process]
+    try:
+        for next_done in asyncio.as_completed(tasks):
+            f, res = await next_done
+            if isinstance(res, BaseException):
+                out.failed += 1
+                logger.warning("не вдалось обробити %s: %s", f["name"], res)
+                continue
+            out.rows.append(res)
+            batch.append(res)
+            if len(batch) >= 20:
+                await documents.upsert_documents(db, batch)
+                batch = []
+        await documents.upsert_documents(db, batch)
+    finally:
+        # Після збою запису решта файлів далі качалась би й платила за OCR.
+        for task in tasks:
+            task.cancel()
 
     # Файл міг переїхати між загальним і диском: мітка переписується для всіх,
     # а не лише для незмінених. Інакше файл, що переїхав на закритий диск і
