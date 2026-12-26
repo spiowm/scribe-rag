@@ -442,23 +442,14 @@ async def load(paths: Iterable[str]) -> dict:
 
 async def index(since: datetime | None, until: datetime | None, dry_run: bool) -> dict:
     """`index_letters` з власними клієнтами ембедингу й Qdrant, для CLI."""
-    from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
     from qdrant_client import AsyncQdrantClient
 
+    from src.embedding import embedding_model
     from src.vectorstore.mail import MailRepository
     from src.vectorstore.qdrant import QDRANT_TIMEOUT
 
-    embedding = GoogleGenAIEmbedding(
-        model_name=settings.GEMINI_EMBEDDING_MODEL,
-        api_key=settings.GEMINI_API_KEY,
-        num_workers=2,
-        embed_batch_size=10,
-        retries=6,
-        retry_min_seconds=2,
-        retry_max_seconds=60,
-    )
     client = AsyncQdrantClient(url=settings.QDRANT_URL, timeout=QDRANT_TIMEOUT)
-    repo = MailRepository(client, settings.QDRANT_MAIL_COLLECTION, embedding)
+    repo = MailRepository(client, settings.QDRANT_MAIL_COLLECTION, embedding_model())
     try:
         return await index_letters(repo, since, until, dry_run)
     finally:
