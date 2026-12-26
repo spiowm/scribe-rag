@@ -7,12 +7,14 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from llama_index.core.schema import TextNode
 from notion_client import APIResponseError
 from openpyxl import Workbook
 from pptx import Presentation
 from pptx.util import Inches
 
+from src.api.routers.sync import sync_gdrive_to_db
 from src.connectors.gdrive import GDriveConnector
 from src.connectors.notion import NotionConnector, page_title
 from src.ingestion import pipeline
@@ -243,3 +245,12 @@ def test_grouped_shapes_on_a_slide_are_read():
     box = group.shapes.add_textbox(Inches(1), Inches(1), Inches(1), Inches(1))
     box.text_frame.text = "Текст у групі"
     assert "Текст у групі" in pptx_text(saved(deck))[0]
+
+
+def test_drive_failure_names_its_reason(monkeypatch):
+    failure = AsyncMock(side_effect=RuntimeError("сервісний акаунт не бачить дисків"))
+    monkeypatch.setattr(pipeline, "extract_gdrive", failure)
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(sync_gdrive_to_db(gdrive=None, qdrant_repository=None, db=None))  # pyright: ignore[reportArgumentType]
+    assert caught.value.status_code == 502
+    assert "не бачить дисків" in caught.value.detail

@@ -79,8 +79,11 @@ async def sync_gdrive_to_db(
     `reextract` — наново завантажити й розпізнати всі файли (платний OCR)."""
     _take_lock()
     async with pipeline.SYNC_LOCK:
-        extracted = await pipeline.extract_gdrive(
-            gdrive, gemini, db, everything=reextract
-        )
+        try:
+            extracted = await pipeline.extract_gdrive(
+                gdrive, gemini, db, everything=reextract
+            )
+        except RuntimeError as exc:
+            raise HTTPException(502, str(exc)) from exc
         indexed = await pipeline.index(qdrant_repository, db, "gdrive", full=full)
     return _response(extracted, indexed)
