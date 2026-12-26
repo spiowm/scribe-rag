@@ -783,7 +783,7 @@ async def _mail_thread(db: AsyncSession, thread_id: str) -> MailThread | None:
     return MailThread(
         title=first.subject or "(без теми)",
         url=message_url(first.message_id),
-        last_edited=local_time(messages[-1].date),
+        last_edited=messages[-1].date.isoformat(),
         text=thread_text(messages),
     )
 
@@ -828,7 +828,7 @@ async def run_get_document(
     result = {
         "title": doc.title,
         "url": doc.url,
-        "last_edited": doc.last_edited,
+        "last_edited": _edited(doc.last_edited),
         "part": part,
         "parts_total": total,
         "text": text[start : start + part_chars],
