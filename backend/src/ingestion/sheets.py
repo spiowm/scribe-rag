@@ -90,20 +90,21 @@ def read_sheet(values: Iterable[Sequence]) -> dict | None:
         rows.pop()
     if not rows:
         return None
+    # Без шапки (список в одну колонку, «Їжа | 500») кожен рядок — запис без міток
     h = _header_row(rows)
-    if h is None:
-        return None
+    head = [] if h is None else rows[h]
+    first = 0 if h is None else h + 1
     width = max(len(r) for r in rows)
     labels, last = [], ""
     for i in range(width):
-        cell = rows[h][i] if i < len(rows[h]) else ""
+        cell = head[i] if i < len(head) else ""
         last = cell or last
         labels.append(last)
 
-    body = [r for r in rows[h + 1 :] if any(r)]
-    total -= sum(1 for r in rows[: h + 1] if any(r))
+    body = [r for r in rows[first:] if any(r)]
+    total -= sum(1 for r in rows[:first] if any(r))
     dense_left = sum(1 for r in body if r and r[0]) / max(len(body), 1)
-    shape = "записи" if dense_left >= 0.6 else "сітка"
+    shape = "записи" if h is None or dense_left >= 0.6 else "сітка"
 
     lines: list[str] = []
     if shape == "записи":
