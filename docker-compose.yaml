@@ -160,7 +160,7 @@ services:
         condition: service_started
       # Міграції застосовує backend при старті.
       backend:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   postgres_data:
