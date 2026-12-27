@@ -7,7 +7,8 @@ from src.models.base import Base
 
 
 class Setting(Base):
-    """Налаштування, які адмін змінює з бота без передеплою (`autosync`)."""
+    """Те, що має пережити передеплой: `autosync` змінює адмін з бота, `mail_sync` —
+    стан синку розсилки."""
 
     __tablename__ = "settings"
 
