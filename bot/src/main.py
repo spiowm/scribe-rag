@@ -52,7 +52,7 @@ dp.include_router(digest.router)
 dp.include_router(inline_ask.router)
 dp.include_router(stickers.router)
 dp.include_router(inline_choice.router)
-# chat.router останній: у ньому @router.message() ловить усе, що не розібрали вище.
+# chat.router останній: він бере будь-який текст, зокрема команди.
 dp.include_router(chat.router)
 
 

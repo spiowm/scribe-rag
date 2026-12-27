@@ -43,7 +43,7 @@ def _attrs(**values) -> str:
 
 
 def _fragment(item: dict) -> str:
-    # Фрагмент чи лист уже був у цій розмові (`chain._drop_seen_chunks`)
+    # Фрагмент чи лист уже був у цій розмові (`journal.drop_seen_chunks`)
     if "note" in item:
         return f"[{item['note']}]"
     # Назва розділу мінетсів — рядком над текстом: сам фрагмент її здебільшого
