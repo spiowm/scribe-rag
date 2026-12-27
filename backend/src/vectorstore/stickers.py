@@ -41,6 +41,9 @@ POOL_LEXICAL = 8
 POOL_PER_PERSON = 4
 POOL_PEOPLE = 12
 POOL_GENERIC = 15
+# Скільки загальних реакцій бачить модель за раз. З повного набору вона майже
+# завжди бере ту саму («зараз все буде»), тож щоразу йде випадкова частина.
+GENERIC_SAMPLE = 5
 # Перша ситуація стікера, з якою він годиться як реакція на будь-яке питання.
 # Без «я подумаю», «ну хз»: так бот виглядав би таким, що не знає відповіді.
 GENERIC_SITUATIONS = (
@@ -309,12 +312,14 @@ class StickerIndex:
         named = {i for idxs, hits in mentioned if hits == best for i in idxs}
         if named <= shown:
             shown -= named
+        generic = [i for i in self._generic if i not in shown]
+        generic = random.sample(generic, min(GENERIC_SAMPLE, len(generic)))
 
         sections, used = [], set()
         for title, idxs in (
             ("Стікери за темою", [int(i) for i in topical] + lexical),
             ("Стікери зі згаданими людьми", by_name),
-            ("Загальні реакції", self._generic),
+            ("Загальні реакції", generic),
         ):
             rows = []
             for idx in idxs:

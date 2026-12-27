@@ -15,7 +15,11 @@ from src.embedding import VECTOR_SIZE
 from src.vectorstore import media_picker
 from src.vectorstore.memes import MemeRepository
 from src.vectorstore.sticker_ranking import StickerRanking
-from src.vectorstore.stickers import StickerIndex, load_sticker_index
+from src.vectorstore.stickers import (
+    GENERIC_SAMPLE,
+    StickerIndex,
+    load_sticker_index,
+)
 
 MODEL = "gemini-embedding-2"
 
@@ -420,6 +424,31 @@ def test_latin_name_on_sticker_matches_ukrainian_query():
     index = StickerIndex(rows, vectors, 1)
     query = "Розкажи все про людину: Антонія Тестицька"
     assert "0" in pool_ids(index, query, vectors[1], {"0"})
+
+
+def test_model_sees_a_random_part_of_generic_reactions():
+    rows = [
+        {
+            "file_unique_id": str(i),
+            "file_id": f"f{i}",
+            "standalone_score": 3,
+            "situations": ["слухаю"],
+            "text_in_image": f"напис {i}",
+        }
+        for i in range(60)
+    ]
+    # Загальні стоять на початку каталогу, за темою ближчі інші.
+    for row in rows[15:]:
+        row["situations"] = ["тема"]
+    vectors = np.eye(len(rows), VECTOR_SIZE, dtype=np.float32)
+    index = StickerIndex(rows, vectors, 1)
+    query = vectors[30:].sum(axis=0).tolist()
+    seen = set()
+    for _ in range(100):
+        generic = dict(index.candidates("питання", query, {"0"}))["Загальні реакції"]
+        assert len(generic) == GENERIC_SAMPLE
+        seen |= {r["file_unique_id"] for r in generic}
+    assert "0" not in seen and len(seen) == 14
 
 
 def test_model_choice_covers_memes_and_falls_back_to_formula(catalog, monkeypatch):
