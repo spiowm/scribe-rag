@@ -73,6 +73,14 @@ def test_general_wins_over_drive_for_the_same_file(one_drive):
     assert [(x["scope"], x["path"]) for x in out] == [(GENERAL, "Documents")]
 
 
+def test_shortcut_does_not_replace_the_place_of_the_file(one_drive):
+    own, linked = f("a", "2. Minutes", drive=BTW), f("a", "Для новачків", drive=BTW)
+    assert targets(FakeDrive([], [own, linked]))[0]["path"] == "BTW/2. Minutes"
+    own, linked = f("b", "Правила", drive=MEMBERS), f("b", "Ярлики", drive=MEMBERS)
+    assert targets(FakeDrive([own, linked], []))[0]["path"] == "Правила"
+    assert targets(FakeDrive([], [f("c", "Х", drive=BOARDS)]))[0]["scope"] == BOARDS
+
+
 def test_whole_general_drive_is_general_with_path_from_its_root():
     """Не лише `Documents`: таблиця планування в корені й `Logos` теж загальні,
     а шлях — від кореня диска, без його назви."""
@@ -147,7 +155,7 @@ def test_same_tool_call_twice_is_answered_from_memory(monkeypatch):
 
 def test_shortcut_to_closed_drive_keeps_the_target_drive_scope(one_drive):
     """Ярлик на файл Boards, що лежить на BTW, не відкриває його тим, хто бачить BTW
-    (рев'ю 08.11: бюджети Boards ярликами на Leisure events)."""
+    (бюджети Boards лежать ярликами на Leisure events)."""
     out = targets(FakeDrive([], [f("budget", "LG", drive=BOARDS), f("own", drive=BTW)]))
     assert {x["id"]: x["scope"] for x in out} == {"budget": BOARDS, "own": BTW}
 
@@ -178,24 +186,42 @@ def test_unlisted_foreign_drive_on_general_is_skipped(one_drive, monkeypatch):
     assert [x["id"] for x in out] == ["ok"]
 
 
-def test_retry_starts_with_empty_call_memory(monkeypatch):
-    """Друга спроба agy — нова розмова: «результат вище» там неправда."""
+def test_retry_is_a_new_conversation(monkeypatch):
+    """У другій спробі agy «результат вище» — неправда, а людина бачить статус."""
+    from google.genai import types
+
     from src.generation import chain as chain_mod
 
-    chain_mod.LAST_RUN.set({"steps": 3, "seen_calls": {("x", "{}"): 1}})
+    call = types.FunctionCall(name="drop_table", args={})
+    runs = []
 
-    class Stop(Exception):
-        pass
+    async def attempt(*_args):
+        run = chain_mod.current_run()
+        runs.append((run["steps"], dict(run["seen_calls"]), list(run["calls"])))
+        run["steps"] = 3
+        run["seen_calls"]["x"] = 1
+        run["calls"].append(("x", "шукав"))
+        await rag._dispatch(call, [GENERAL])
+        if len(runs) == 1:
+            raise chain_mod.AgyError("тайм-аут")
+        return "відповідь"
 
-    def boom(**_kw):
-        raise Stop
-
-    monkeypatch.setattr(chain_mod, "AgyProcess", boom)
+    monkeypatch.setattr(settings, "AGY_MCP_URL", None)
+    monkeypatch.setattr(settings, "AGY_ATTEMPTS", 2)
     rag = object.__new__(chain_mod.RagChain)
-    rag.agy_schema_path = "schema.json"
-    with pytest.raises(Stop):
-        asyncio.run(rag._reply_via_agy("q", [], None, [GENERAL]))
-    assert "seen_calls" not in chain_mod.current_run()
+    rag.provider, rag.model = "agy", "g"
+    rag._reply_via_agy = attempt
+    events = []
+
+    async def main():
+        reply = await rag.generate_reply("q", [], None, [GENERAL], events.append)
+        return reply, chain_mod.current_run()
+
+    reply, run = asyncio.run(main())
+    assert reply == "відповідь"
+    assert runs == [(0, {}, []), (0, {}, [])]
+    assert events == ["Модель мовчить, пробую ще раз…"]
+    assert [entry["attempt"] for entry in run["journal"]] == [1, 2]
 
 
 def test_nfd_names_become_nfc():
@@ -208,7 +234,7 @@ def test_nfd_names_become_nfc():
 
 def test_sheet_summary_built_at_index_from_text(monkeypatch):
     """Опис аркушів рахується в index() з тексту, назви й шляху: зміна формату
-    доходить через `full` без повторного видобутку (рев'ю 09.11, 1.3)."""
+    доходить через `full` без повторного видобутку."""
     from src.models.document import Document
 
     text = "## Аркуш «Бюджет» · рядків: 80 · колонки: Стаття, Сума\n" + "\n".join(
@@ -256,7 +282,7 @@ def test_sheet_summary_built_at_index_from_text(monkeypatch):
 def test_file_moved_inside_drive_gets_new_path_without_rereading(
     one_drive, monkeypatch
 ):
-    """Переміщення між теками `modifiedTime` не міняє (рев'ю 09.11, 1.7)."""
+    """Переміщення між теками `modifiedTime` не міняє."""
     saved = {}
 
     async def meta(db, source):
@@ -282,9 +308,9 @@ def test_file_moved_inside_drive_gets_new_path_without_rereading(
 
 
 def test_moved_failed_and_secret_files_through_both_steps(monkeypatch):
-    """Сценарій `review-2026-11-09/t_moved.py` на `documents` у памʼяті: файл
-    переїхав на диск D; переїхав і змінився, але не завантажився; став
-    «секретним». Обидва перші мають опинитись під D, третій — зникнути."""
+    """Сценарій на `documents` у памʼяті: файл переїхав на диск D; переїхав і
+    змінився, але не завантажився; став «секретним». Обидва перші мають
+    опинитись під D, третій — зникнути."""
     from src.models.document import Document
 
     old = "старий текст " * 20
@@ -361,6 +387,9 @@ def test_moved_failed_and_secret_files_through_both_steps(monkeypatch):
         async def index_state(self, source):
             return {s: ("t1", GENERAL, "") for s in ("F1", "F2", "F3")}
 
+        async def set_scopes(self, scopes):
+            self.live = scopes
+
         async def reindex(self, fresh_nodes, stale_ids):
             self.scopes = {
                 n.metadata["source_id"]: n.metadata["scope"] for n in fresh_nodes
@@ -387,6 +416,8 @@ def test_moved_failed_and_secret_files_through_both_steps(monkeypatch):
     }
     qdrant = FakeQdrant()
     asyncio.run(pipeline.index(qdrant, None, "gdrive"))  # pyright: ignore[reportArgumentType]
+    # доступ закрито ще до ембедингу: він може й не вдатись
+    assert qdrant.live == {"F1": "D", "F2": "D"}
     assert qdrant.scopes == {"F1": "D", "F2": "D"}
     assert qdrant.stale == {"F1", "F2", "F3"}  # точки F3 прибираються
 
@@ -515,7 +546,7 @@ def test_logo_text_is_not_indexed_but_tables_and_notion_are(monkeypatch):
             "sheet": _book_text([("A", [["Стаття", "Сума"], ["їжа", "700"]], [])]),
         },
         "notion": {
-            "board": "### President\nАртем Беренда",
+            "board": "### President\nАртем Вигадко",
             "db:base": "Компанія — Статус: погоджено",
         },
     }

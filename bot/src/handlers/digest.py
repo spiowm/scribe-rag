@@ -54,6 +54,8 @@ def render(report: dict) -> str:
         for letter in report["letters"]:
             mark = " — <b>там є ти</b>" if letter["mentioned"] else ""
             lines.append(f"• {_link(letter, 'subject')}{mark}")
+        if report["more_letters"]:
+            lines.append(f"• і ще {report['more_letters']}")
     if report["drives"]:
         lines += ["", "🗂 <b>Нове в документах</b>"]
         for drive in report["drives"]:

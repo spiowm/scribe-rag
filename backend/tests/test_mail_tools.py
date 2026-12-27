@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.generation import agy_protocol, tools
+from src.dates import period_edge
+from src.generation import agy_protocol, knowledge_tools, mail_tools, tools
 from src.generation.render import mail_as_text
 from src.ingestion import mail
 from src.ingestion.chunker import Chunker
@@ -40,11 +41,11 @@ def letter(**kw):
     ],
 )
 def test_period_edges_are_kyiv_days(value, end, expected):
-    edge = tools.period_edge(value, end)
+    edge = period_edge(value, end)
     assert edge is not None
     assert edge.date().isoformat() == expected
     assert edge.utcoffset() is not None
-    assert tools.period_edge(" ", end) is None
+    assert period_edge(" ", end) is None
 
 
 @pytest.mark.parametrize(
@@ -52,7 +53,7 @@ def test_period_edges_are_kyiv_days(value, end, expected):
 )
 def test_bad_period_is_an_error_for_the_model(value):
     with pytest.raises(ValueError, match="2019-09-15"):
-        tools.period_edge(value, False)
+        period_edge(value, False)
 
 
 class FakeSession:
@@ -65,7 +66,8 @@ class FakeSession:
 
 @pytest.fixture
 def session(monkeypatch):
-    monkeypatch.setattr(tools, "async_session_maker", FakeSession)
+    for module in (mail_tools, knowledge_tools):
+        monkeypatch.setattr(module, "async_session_maker", FakeSession)
 
 
 def mail_payload(message_id="m1@x", chunk=0):
@@ -86,9 +88,9 @@ def test_search_mail_with_query_returns_letters_with_replies(monkeypatch, sessio
         assert thread_ids == {THREAD}
         return {THREAD: 2}
 
-    monkeypatch.setattr(tools.mail_rows, "reply_counts", reply_counts)
+    monkeypatch.setattr(mail_tools.mail_rows, "reply_counts", reply_counts)
     result = asyncio.run(
-        tools.run_search_mail(Repo(), {"terms": ["МВ"], "date_to": "2025"}, 10, 20)  # pyright: ignore[reportArgumentType]
+        mail_tools.run_search_mail(Repo(), {"terms": ["МВ"], "date_to": "2025"}, 10, 20)  # pyright: ignore[reportArgumentType]
     )
     # без query шукається за назвами
     assert Repo.args[0] == "МВ" and Repo.args[3].year == 2026 and Repo.args[6] == 0
@@ -113,13 +115,13 @@ def test_search_mail_without_query_lists_the_period(monkeypatch, session):
         assert until.isoformat().startswith("2025-04-01")
         return [(letter(text="x" * 600, attachments=[]), 0)], 37
 
-    monkeypatch.setattr(tools.mail_rows, "latest", latest)
+    monkeypatch.setattr(mail_tools.mail_rows, "latest", latest)
     args = {"date_from": "2025-03", "date_to": "2025-03", "page": 2}
-    result = asyncio.run(tools.run_search_mail(None, args, 10, 20))  # pyright: ignore[reportArgumentType]
+    result = asyncio.run(mail_tools.run_search_mail(None, args, 10, 20))  # pyright: ignore[reportArgumentType]
     assert result["total"] == 37 and result["page"] == 2
     (item,) = result["results"]
     assert "attachments" not in item
-    assert len(item["text"]) == tools.MAIL_PREVIEW + 1 and item["text"].endswith("…")
+    assert len(item["text"]) == mail_tools.MAIL_PREVIEW + 1 and item["text"].endswith("…")
     text = mail_as_text(result, 10)
     assert text.startswith("Усього листів: 37, показано 11–11.")
     assert '<letter index="11"' in text
@@ -128,15 +130,15 @@ def test_search_mail_without_query_lists_the_period(monkeypatch, session):
 
 
 def test_search_mail_bad_date_is_reported_not_raised():
-    result = asyncio.run(tools.run_search_mail(None, {"date_from": "вчора"}, 10, 20))  # pyright: ignore[reportArgumentType]
+    result = asyncio.run(mail_tools.run_search_mail(None, {"date_from": "вчора"}, 10, 20))  # pyright: ignore[reportArgumentType]
     assert "не розпізнана" in result["error"]
-    result = asyncio.run(tools.run_search_mail(None, {"date_to": "9999-12-31"}, 10, 20))  # pyright: ignore[reportArgumentType]
+    result = asyncio.run(mail_tools.run_search_mail(None, {"date_to": "9999-12-31"}, 10, 20))  # pyright: ignore[reportArgumentType]
     assert "не розпізнана" in result["error"]
     swapped = {"date_from": "2025-05", "date_to": "2025-03"}
-    result = asyncio.run(tools.run_search_mail(None, swapped, 10, 20))  # pyright: ignore[reportArgumentType]
+    result = asyncio.run(mail_tools.run_search_mail(None, swapped, 10, 20))  # pyright: ignore[reportArgumentType]
     assert result == {"error": "date_from пізніше за date_to"}
     for page in (0, "друга"):
-        result = asyncio.run(tools.run_search_mail(None, {"page": page}, 10, 20))  # pyright: ignore[reportArgumentType]
+        result = asyncio.run(mail_tools.run_search_mail(None, {"page": page}, 10, 20))  # pyright: ignore[reportArgumentType]
         assert result == {"error": "page — ціле число від 1"}
 
 
@@ -149,14 +151,14 @@ def test_get_document_reads_mail_thread_in_parts(monkeypatch, session):
     async def get_document(*_):
         raise AssertionError("тред не шукається серед документів")
 
-    monkeypatch.setattr(tools.mail_rows, "thread", thread)
-    monkeypatch.setattr(tools.documents, "get_document", get_document)
-    result = asyncio.run(tools.run_get_document(f"mail:{THREAD}", 1, 60_000, []))
+    monkeypatch.setattr(mail_tools.mail_rows, "thread", thread)
+    monkeypatch.setattr(knowledge_tools.documents, "get_document", get_document)
+    result = asyncio.run(knowledge_tools.run_get_document(f"mail:{THREAD}", 1, 60_000, []))
     assert result["title"] == "[МВ] Запрошення"
     assert result["url"] == mail.message_url("m1@x")
     assert result["parts_total"] == 1
     assert result["text"] == mail.thread_text(messages)
-    missing = asyncio.run(tools.run_get_document("mail:nope", 1, 60_000, []))
+    missing = asyncio.run(knowledge_tools.run_get_document("mail:nope", 1, 60_000, []))
     assert "error" in missing
 
 

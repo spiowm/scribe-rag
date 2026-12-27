@@ -1,4 +1,4 @@
-"""Бази даних Notion — табличними документами, як таблиці Drive (F6).
+"""Бази даних Notion — табличними документами, як таблиці Drive.
 
 Рядок бази — запис `Назва — Колонка: значення · …`; relation розв'язується в
 назви сторінок з того самого обходу `search`, people — в імена. У вектор іде
@@ -13,6 +13,7 @@
 import re
 from collections import Counter
 
+from src.connectors.notion import page_title, plain
 from src.ingestion import privacy
 from src.ingestion.schemas import GENERAL
 from src.text import LOOKALIKE
@@ -39,8 +40,8 @@ CONTACT = re.compile(
     r"представник|контакт|телефон|пошта|e-?mail|phone|contact", re.IGNORECASE
 )
 # Контакт людини у значенні будь-якої колонки: у CRM у «Посилання» замість
-# сайту компанії часто пошта, нік у Telegram чи LinkedIn представника
-# (72 значення з «@» на 08.11). Таке значення не береться цілком.
+# сайту компанії часто пошта, нік у Telegram чи LinkedIn представника. Таке
+# значення не береться цілком.
 PERSONAL = re.compile(r"@|linkedin\.com/in\b", re.IGNORECASE)
 NO_PART = "none"  # ключ частини для рядків без значення властивості розбиття
 TOP_VALUES = 6  # скільки найчастіших значень select-колонки показати в описі
@@ -59,18 +60,6 @@ def series(name: str) -> str:
     # явний набір: `ʼ` (U+02BC) для Unicode теж літера, а `HACKʼ10` — це HACK
     letters = re.match(r"[A-Za-zА-ЩЬЮЯҐЄІЇа-щьюяґєії]+", name.strip())
     return letters.group(0).upper().translate(LOOKALIKE) if letters else ""
-
-
-def plain(rich: list | None) -> str:
-    return "".join(r.get("plain_text", "") for r in rich or []).strip()
-
-
-def page_title(page: dict) -> str:
-    """Назва сторінки чи рядка: у рядках бази title-властивість зветься як завгодно."""
-    for prop in (page.get("properties") or {}).values():
-        if prop.get("type") == "title":
-            return plain(prop["title"])
-    return plain(page.get("title"))
 
 
 def kept(name: str, prop: dict) -> bool:

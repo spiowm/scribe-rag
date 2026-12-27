@@ -3,6 +3,7 @@ import re
 import struct
 import subprocess
 import threading
+from collections.abc import Iterator
 
 import docx
 import olefile
@@ -11,9 +12,10 @@ from docx.table import Table as DocxTable
 from google import genai
 from google.genai import types
 from pptx import Presentation
+from pptx.shapes.group import GroupShape
 from striprtf.striprtf import rtf_to_text
 
-_PDFIUM_LOCK = threading.Lock()
+_PDFIUM_LOCK = threading.Lock()  # pdfium не потокобезпечний
 _BASE64_IMG = re.compile(r"data:[^;]+;base64,[A-Za-z0-9+/=]+")
 
 
@@ -45,6 +47,15 @@ def markdown_text(blob: bytes) -> tuple[str, int]:
     return text.strip(), 0
 
 
+def _shapes(shapes) -> Iterator:
+    """Фігури слайда разом із вкладеними в групи."""
+    for shape in shapes:
+        if isinstance(shape, GroupShape):
+            yield from _shapes(shape.shapes)
+        else:
+            yield shape
+
+
 def pptx_text(blob: bytes) -> tuple[str, int]:
     """Текст і кількість слайдів."""
     prs = Presentation(io.BytesIO(blob))
@@ -52,7 +63,7 @@ def pptx_text(blob: bytes) -> tuple[str, int]:
 
     for i, slide in enumerate(prs.slides, 1):
         parts: list[str] = []
-        for shape in slide.shapes:
+        for shape in _shapes(slide.shapes):
             if shape.has_text_frame:
                 tf = getattr(shape, "text_frame", None)
                 if tf and tf.text.strip():
@@ -111,8 +122,7 @@ def doc_text(blob: bytes) -> tuple[str, int]:
     `-w 0` — абзац одним рядком, без переносу за шириною. Рядки таблиць antiword
     вирівнює пробілами (`|Назва      |Значення    |`), тут вони стають `Назва | Значення`,
     як у `docx_text`. Drive позначає application/msword і RTF: Word зберігає його
-    з розширенням `.doc` або `.rtf` (на дисках з Boards — 18 таких файлів), тож
-    RTF розпізнається за сигнатурою. Інший не-Word (перейменований ODT) antiword
+    з розширенням `.doc` або `.rtf`, тож RTF розпізнається за сигнатурою. Інший не-Word (перейменований ODT) antiword
     не читає — виняток, файл іде в `failed`.
     """
     if blob.lstrip()[:5] == b"{\\rtf":
@@ -141,11 +151,10 @@ def doc_text(blob: bytes) -> tuple[str, int]:
 # Записи потоку `PowerPoint Document` ([MS-PPT] 2.3.1): тип і довжина вмісту.
 _PPT_TEXT_CHARS = 0x0FA0  # TextCharsAtom, UTF-16LE
 _PPT_TEXT_BYTES = 0x0FA8  # TextBytesAtom, байт = символ U+0000–U+00FF
-# Шаблони з текстом-заглушкою («Click to edit Master text styles», «Образец
-# текста»): шаблон слайдів, шаблон роздруківки й шаблон нотаток — останній
-# той самий NotesContainer, що й нотатки слайда, але NotesAtom у нього
-# посилається не на слайд: 0 за специфікацією, а у файлах на дисках — на
-# ідентифікатор шаблону (від 0x80000000, як в обох .ppt вибірки).
+# Шаблони з текстом-заглушкою («Click to edit Master text styles»): слайдів,
+# роздруківки й нотаток. Останній — той самий NotesContainer, що й нотатки
+# слайда, але NotesAtom посилається не на слайд: 0 за специфікацією, а в
+# справжніх файлах — на ідентифікатор шаблону (від 0x80000000).
 _PPT_MASTERS = {0x03F8, 0x0FC9}
 _PPT_NOTES, _PPT_NOTES_ATOM, _PPT_MASTER_ID = 0x03F0, 0x03F1, 0x80000000
 
@@ -163,7 +172,7 @@ def _ppt_records(data: bytes, start: int, end: int, parts: list[str]) -> bool:
     """Тексти записів у [start, end) → `parts`. False — записи не вкладаються в межі.
 
     Ознака контейнера (молодші 4 біти = 0xF) буває й у записів, усередині яких
-    не записи, а дані (RoundTrip-атоми з OOXML у презентації EJF 2010): такий
+    не записи, а дані (RoundTrip-атоми з OOXML): такий
     «контейнер» не вкладається у власні межі, і його тексти відкидаються цілими.
     """
     i = start
@@ -186,10 +195,10 @@ def _ppt_records(data: bytes, start: int, end: int, parts: list[str]) -> bool:
 def ppt_text(blob: bytes) -> tuple[str, int]:
     """Стара PowerPoint (.ppt): текст слайдів і нотаток з потоку `PowerPoint Document`.
 
-    Готового легкого читача немає: catppt (пакет catdoc) на презентації BTW 2013
-    віддав лише «Office-téma». Формат простий — записи з заголовком 8 байт,
-    контейнери містять записи, шаблони пропускаються цілими. Сторінок нуль:
-    Gemini .ppt не приймає, OCR тут не застосовний.
+    Готового легкого читача немає: catppt (пакет catdoc) губить текст. Формат
+    простий — записи з заголовком 8 байт, контейнери містять записи, шаблони
+    пропускаються цілими. Сторінок нуль: Gemini .ppt не приймає, OCR тут не
+    застосовний.
     """
     with olefile.OleFileIO(io.BytesIO(blob)) as ole:
         data = ole.openstream("PowerPoint Document").read()
@@ -218,9 +227,8 @@ async def gemini_text(
     resp = await client.aio.models.generate_content(
         model=model,
         contents=[types.Part.from_bytes(data=blob, mime_type=mime), EXTRACTION_PROMPT],
-        # Переписати текст зі сторінки роздумів не потребує, а платилось саме за
-        # них: на 16 сторінках $0.00156/стор без обмеження проти $0.00070 з LOW,
-        # той самий текст (схожість 0.96–1.00). MINIMAL Flash не приймає (400).
+        # Без обмеження роздуми коштують удвічі дорожче, а текст той самий.
+        # MINIMAL Flash не приймає (400).
         config=types.GenerateContentConfig(
             thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW)
         ),

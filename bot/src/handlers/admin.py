@@ -8,6 +8,7 @@ from aiogram.filters import Command, CommandObject
 
 from src.api_client import ApiClient
 from src.config import settings
+from src.handlers.rating import MARKS
 
 logger = logging.getLogger(__name__)
 
@@ -20,10 +21,11 @@ SOURCES = {"notion": "Notion", "gdrive": "Drive"}
 # Вікна квоти agy, як їх називає `/usage`.
 WINDOWS = {"5h": "5 год", "weekly": "тиждень"}
 
-MARKS = {1: "👍", -1: "👎"}
 # Скільки символів питання й відповіді лізе в рядок зведення.
 QUESTION_HEAD, ANSWER_HEAD = 70, 90
-# Скільки людей із застарілим ніком показати: решта не влізла б у повідомлення.
+# Ліміт Телеграма. Він рахує символи без тегів, тож тут виходить із запасом.
+MESSAGE_MAX = 4096
+# Скільки людей із застарілим ніком показати.
 STALE_NICKS = 15
 # Скільки символів журналу викликів і одного аргумента в ньому.
 CALLS_HEAD, ARG_HEAD = 160, 40
@@ -39,14 +41,24 @@ TOOLS = {
 }
 
 
+def split_html(text: str) -> list[str]:
+    """Ділить текст на повідомлення між рядками: теги відкриваються й
+    закриваються в межах рядка, тож розмітка лишається цілою."""
+    parts = [""]
+    for line in text.split("\n"):
+        if parts[-1] and len(parts[-1]) + len(line) + 1 > MESSAGE_MAX:
+            parts.append(line)
+        else:
+            parts[-1] += f"\n{line}" if parts[-1] else line
+    return parts
+
+
 async def alert(
     bot: Bot, user: types.User | None, reason: str, question: str
 ) -> None:
     """Каже власнику, що комусь не відповіли.
 
-    AGY_FALLBACK_TO_API вимкнений, тож збій це не дорожча відповідь, а
-    відсутня: юзер бачить «спробуй пізніше». Без цього про таке дізнаєшся
-    лише зі скарги, та й то не завжди.
+    Людина бачить лише «спробуй пізніше», а скаржаться на це рідко.
     """
     if settings.ADMIN_TELEGRAM_ID is None:
         return
@@ -84,7 +96,7 @@ def render_run(run: dict | None) -> str:
         value = (args.get(key) if key else None) or " ".join(map(str, args.values()))
         mark = "↻" if "repeat_of" in call else ("⚠" if "error" in call else "")
         calls.append(f"{icon}{mark} {str(value or '')[:ARG_HEAD]}".strip())
-    line = " · ".join(calls) or "без інструментів"
+    line = " · ".join(calls).replace("\n", " ") or "без інструментів"
     if len(line) > CALLS_HEAD:
         line = line[:CALLS_HEAD] + "…"
     tail = f"{run.get('steps', 0)} кр., {run.get('seconds', 0):.0f} с"
@@ -165,7 +177,9 @@ def render(data: dict) -> str:
         lines += ["", "<b>Останні оцінки</b>"]
     for row in data["rated"]:
         mark = MARKS.get(row["rating"], "•")
-        question = html.escape((row["question"] or "—")[:QUESTION_HEAD])
+        question = html.escape(
+            (row["question"] or "—").replace("\n", " ")[:QUESTION_HEAD]
+        )
         body = row["answer"].replace("\n", " ")
         cut = "…" if len(body) > ANSWER_HEAD else ""
         answer = html.escape(body[:ANSWER_HEAD])
@@ -183,7 +197,8 @@ async def cmd_admin(message: types.Message, api_client: ApiClient):
     if data is None:
         await message.reply("Бекенд не визнав мене адміном — звір ADMIN_TELEGRAM_ID")
         return
-    await message.reply(render(data), parse_mode="HTML")
+    for part in split_html(render(data)):
+        await message.reply(part, parse_mode="HTML")
 
 
 def _when(iso: str) -> str:
@@ -260,7 +275,7 @@ async def cmd_autosync(
     arg = (command.args or "").strip().lower()
     if not arg:
         data = await api_client.admin_call("autosync", message.from_user.id)
-    elif arg in ("off", "0") or (arg.isdigit() and 0 < int(arg) <= 24 * 30):
+    elif arg in ("off", "0") or arg.isdigit():
         hours = 0 if arg == "off" else int(arg)
         data = await api_client.admin_call(
             "autosync/set", message.from_user.id, hours=hours
@@ -282,7 +297,7 @@ async def cmd_stickers_reload(message: types.Message, api_client: ApiClient):
     data = await api_client.admin_call("stickers/reload", message.from_user.id)
     if "error" in data:
         await message.reply(
-            f"Каталог стікерів не перечитано, працює попередній: {data['error']}"
+            f"Каталог стікерів не перечитано, лишається те, що було: {data['error']}"
         )
         return
     await message.reply(

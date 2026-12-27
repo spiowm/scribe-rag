@@ -59,7 +59,7 @@ def test_media_does_not_block_status_or_reply(media, monkeypatch):
         response = await chat.process_message_stream(
             ChatRequest(telegram_id=7, message="Хто такий Тестчук?", bot_id=1),
             chain=SimpleNamespace(mongo=None, generate_reply=generate),
-            db=None,
+            db=AsyncMock(),
             user=SimpleNamespace(id=7, stickers_enabled=True),
             memes=SimpleNamespace(pick=pick),
         )
@@ -107,7 +107,7 @@ def test_disabled_stickers_skip_media(monkeypatch):
         response = await chat.process_message_stream(
             ChatRequest(telegram_id=7, message="Хто такий Тестчук?", bot_id=1),
             chain=SimpleNamespace(mongo=None, generate_reply=generate),
-            db=None,
+            db=AsyncMock(),
             user=SimpleNamespace(id=7, stickers_enabled=False),
             memes=SimpleNamespace(pick=pick),
         )
@@ -118,6 +118,46 @@ def test_disabled_stickers_skip_media(monkeypatch):
     pick.assert_not_called()
     record = add_message.await_args_list[-1].args[4]
     assert "media" not in record
+
+
+def test_database_connection_is_free_while_the_model_thinks(monkeypatch):
+    stub_chat(monkeypatch)
+    db = AsyncMock()
+
+    async def generate(*args, **kwargs):
+        db.commit.assert_awaited_once()
+        return "Відповідь"
+
+    async def exercise():
+        response = await chat.process_message_stream(
+            ChatRequest(telegram_id=7, message="Хто такий Тестчук?", bot_id=1),
+            chain=SimpleNamespace(mongo=None, generate_reply=generate),
+            db=db,
+            user=SimpleNamespace(id=7, stickers_enabled=False),
+            memes=SimpleNamespace(pick=AsyncMock()),
+        )
+        return [json.loads(line) async for line in response.body_iterator]
+
+    assert asyncio.run(exercise())[-1]["type"] == "reply"
+
+
+def test_nameless_failure_still_has_a_reason(monkeypatch, caplog):
+    stub_chat(monkeypatch)
+
+    async def exercise():
+        response = await chat.process_message_stream(
+            ChatRequest(telegram_id=7, message="Хто такий Тестчук?", bot_id=1),
+            chain=SimpleNamespace(
+                mongo=None, generate_reply=AsyncMock(side_effect=TimeoutError())
+            ),
+            db=AsyncMock(),
+            user=SimpleNamespace(id=7, stickers_enabled=False),
+            memes=SimpleNamespace(pick=AsyncMock()),
+        )
+        return [json.loads(line) async for line in response.body_iterator]
+
+    assert asyncio.run(exercise()) == [{"type": "error", "text": "TimeoutError"}]
+    assert "відповідь не вдалась" in caplog.text
 
 
 def test_media_query_adds_topic_only_to_empty_follow_ups():
@@ -157,6 +197,7 @@ def test_inline_question_stays_out_of_the_private_chat(
     tag = AsyncMock(return_value="Відповідь")
     monkeypatch.setattr(chat, "tag_sources", tag)
     pick = AsyncMock(return_value={"type": "sticker", "file_id": "fixture"})
+    db = AsyncMock()
     seen = {}
 
     async def generate(message, history, member, scopes, on_event, drives):
@@ -168,7 +209,7 @@ def test_inline_question_stays_out_of_the_private_chat(
         response = await chat.process_message_stream(
             ChatRequest(telegram_id=7, message="Коли МВ?", bot_id=1, inline=mode),
             chain=SimpleNamespace(mongo=None, generate_reply=generate),
-            db=None,
+            db=db,
             user=SimpleNamespace(id=7, stickers_enabled=True),
             memes=SimpleNamespace(pick=pick),
         )
@@ -177,7 +218,7 @@ def test_inline_question_stays_out_of_the_private_chat(
     events = asyncio.run(exercise())
     assert events == [{"type": "reply", "message_id": 1, "text": "Відповідь"}]
     pick.assert_not_called()
-    create.assert_awaited_once_with(None, 7, inline=True)
+    create.assert_awaited_once_with(db, 7, inline=True)
     assert seen["history"] == []
     assert seen["scopes"] == scopes
     assert ("ДИСКИ" in seen["drives"]) is (mode == "full")

@@ -63,7 +63,7 @@ def test_source_goes_into_run_record(monkeypatch, source):
             chain=SimpleNamespace(
                 mongo=None, generate_reply=AsyncMock(return_value="Відповідь")
             ),
-            db=None,
+            db=AsyncMock(),
             user=SimpleNamespace(id=7, stickers_enabled=False),
             memes=SimpleNamespace(pick=AsyncMock()),
         )

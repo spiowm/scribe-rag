@@ -4,7 +4,8 @@ import json
 
 from mcp import types
 
-from src.generation.tools import TOOLS, Limits
+from src.generation.tool_spec import Limits
+from src.generation.tools import TOOLS
 
 
 def mcp_tools(extra: dict[str, str] | None = None) -> list[types.Tool]:
@@ -42,7 +43,7 @@ def _attrs(**values) -> str:
 
 
 def _fragment(item: dict) -> str:
-    # Фрагмент чи лист уже був у цій розмові (`chain._drop_seen_chunks`)
+    # Фрагмент чи лист уже був у цій розмові (`journal.drop_seen_chunks`)
     if "note" in item:
         return f"[{item['note']}]"
     # Назва розділу мінетсів — рядком над текстом: сам фрагмент її здебільшого
@@ -105,12 +106,13 @@ def mail_as_text(result: dict, per_page: int) -> str:
     if not results:
         return ""
     blocks = []
-    first = (result.get("page", 1) - 1) * per_page
+    # `skip` — скільки листів цієї сторінки вже віддано (`agent_mcp.pages`)
+    first = (result.get("page", 1) - 1) * per_page + result.get("skip", 0)
     shown = f"показано {first + 1}–{first + len(results)}"
     if "total" in result:
         blocks.append(f"Усього листів: {result['total']}, {shown}.")
     elif first:
-        blocks.append(f"Сторінка {result['page']}, {shown}.")
+        blocks.append(f"Сторінка {result.get('page', 1)}, {shown}.")
     for index, item in enumerate(results, first + 1):
         head = _attrs(
             index=index,

@@ -1,4 +1,4 @@
-from src.generation.tools import absolute_notion_links
+from src.generation.knowledge_tools import absolute_notion_links
 
 BASE = "https://app.notion.com/p/"
 

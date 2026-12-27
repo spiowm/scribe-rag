@@ -10,7 +10,7 @@ class SyncResponse(BaseModel):
     failed_count: int | None = None
     extracted: int | None = None  # документів наново видобуто з джерела
     removed: int | None = None  # зникли з джерела
-    ocr_failed: int | None = None  # OCR не вдався, лишився текст читача (G2)
+    ocr_failed: int | None = None  # OCR не вдався, лишився текст читача
     masked: int | None = None  # замасковано карток і IBAN
     skipped_secret: int | None = None  # файлів із паролями не взято
 
@@ -29,10 +29,6 @@ class ChatRequest(BaseModel):
 class CardRequest(BaseModel):
     telegram_id: int
     key: str
-
-
-class ChatResponse(BaseModel):
-    reply: str
 
 
 class RateRequest(BaseModel):
@@ -83,6 +79,7 @@ class GroupImportRequest(BaseModel):
     group: str | None = None  # адреса групи, якщо назва у файлі не збігається
 
 
-class DriveToggleRequest(BaseModel):
+class DriveRequest(BaseModel):
     telegram_id: int
     drive_id: str
+    enabled: bool

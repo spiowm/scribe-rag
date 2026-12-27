@@ -1,20 +1,19 @@
 """Особистий тижневий звіт: нові листи, згадки людини, нове на її дисках.
 
-Без моделі: заміряно на чотирьох тижнях проду, що за тиждень починається кілька
-тредів розсилки, а більшість згадок у документах — списки присутніх, реєстри
-членів і відповіді форм. Тому звіт бере лише нові документи (правлені давні
+Без моделі: за тиждень починається кілька тредів розсилки, а більшість згадок у
+документах — списки присутніх, реєстри членів і відповіді форм. Тому звіт бере лише нові документи (правлені давні
 згадують людину роками), без таблиць і без документів, де названо пів осередку.
 """
 
 import re
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.connectors.mongo import MongoConnector
+from src.dates import KYIV
 from src.ingestion.mail import message_url
 from src.ingestion.pipeline import MIN_DRIVE_CHARS
 from src.ingestion.schemas import GENERAL
@@ -24,10 +23,10 @@ from src.models.user import User
 from src.repository import access, mail
 from src.text import APOSTROPHES, drop_apostrophes
 
-KYIV = ZoneInfo("Europe/Kyiv")
 PERIOD = timedelta(days=7)
 # Понеділок, 10:00 за Києвом: листи про збори осередку виходять у неділю
-# ввечері, самі збори — у четвер.
+# ввечері, самі збори — у четвер. Цей час названо і в кнопках звіту в боті,
+# і в ABOUT_BOT.
 SEND_WEEKDAY, SEND_HOUR = 0, 10
 # Якщо бот лежав довше, звіт цього тижня пропускається, а не приходить уночі
 # чи посеред тижня.
@@ -59,13 +58,13 @@ def surname_forms(last_name: str) -> set[str]:
     if len(name) > 5 and re.search(r"(?:ий|ій|[сцз]ька)$", name):
         stem = name[:-1] if name.endswith("а") else name[:-2]
         forms = {stem + end for end in ADJECTIVE}
-        if name.endswith("ій"):  # Гордій: не прикметник, Гордія, Гордієм
+        if name.endswith("ій"):  # Чудій: не прикметник, Чудія, Чудієм
             forms |= {name[:-1] + end for end in MASCULINE if end}
         return forms
     if name[-1] in "ая":
         stem = name[:-1]
         forms = {stem + end for end in FEMININE}
-        if stem[-1] in SOFTENED:  # Лілека → Лілеці
+        if stem[-1] in SOFTENED:  # Вигадка → Вигадці
             forms.add(stem[:-1] + SOFTENED[stem[-1]] + "і")
         return forms
     if name[-1] == "о":
@@ -144,14 +143,16 @@ async def new_documents(
     db: AsyncSession, scopes: list[str], since: datetime, until: datetime
 ) -> list[Document]:
     """Документи, що з'явились за період. Перевіряється й дата правки: старий
-    диск, щойно під'єднаний до індексу, — не новини."""
+    диск, щойно під'єднаний до індексу, — не новини. Запас у тиждень потрібен,
+    бо в індекс файл потрапляє із синком, пізніше за правку."""
+    edited_since = (since - PERIOD).astimezone(UTC)
     rows = await db.scalars(
         select(Document)
         .where(
             Document.scope.in_(scopes),
             Document.created_at >= since,
             Document.created_at < until,
-            Document.last_edited >= since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S"),
+            Document.last_edited >= edited_since.strftime("%Y-%m-%dT%H:%M:%S"),
             func.length(func.trim(Document.text)) >= MIN_DRIVE_CHARS,
         )
         .order_by(Document.last_edited.desc())
@@ -176,7 +177,7 @@ async def build(
     email = access.email_key(member.get("email") or "")
 
     letters = []
-    for letter, _ in await mail.first_letters(db, since, now):
+    for letter, _ in reversed(await mail.first_letters(db, since, now)):
         own = access.email_key(letter.from_email) == email
         letters.append(
             {
@@ -217,13 +218,14 @@ async def build(
         }
         for scope, found in by_scope.items()
     ]
-    # Спершу диски, що збігаються з посадою: повний член бачить 19 дисків.
+    # Спершу диски, що збігаються з посадою: повний член бачить їх багато.
     drives.sort(key=lambda d: (not d["own"], -d["count"]))
     letters.sort(key=lambda x: not x["mentioned"])
     return {
         "since": since.isoformat(),
         "until": now.isoformat(),
         "letters": letters[:MAX_LETTERS],
+        "more_letters": len(letters[MAX_LETTERS:]),
         "mentions": mentions[:MAX_MENTIONS],
         "drives": drives[:MAX_DRIVES],
         "more_documents": sum(d["count"] for d in drives[MAX_DRIVES:]),

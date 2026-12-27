@@ -20,23 +20,23 @@ fi
 eval "$(dbus-launch --sh-syntax)"
 export DBUS_SESSION_BUS_ADDRESS
 
-# Свіжий том порожній: chain.py пише туди схему, agy запускається з
-# AGY_WORKDIR як cwd. Без цих тек застосунок падає на старті.
+# Свіжий том порожній: тут сховище ключів, налаштування agy й тека, з якої
+# він запускається.
 mkdir -p "$HOME/.local/share/keyrings" "$AGY_HOME" "$AGY_WORKDIR"
 
-# Пароль кіраїнга має бути однаковий між перезапусками, інакше токен agy
-# доведеться вводити заново. Не заданий — робимо один раз і тримаємо в томі.
+# Пароль gnome-keyring має бути однаковий між перезапусками, інакше токен agy
+# доведеться вводити заново. Не заданий генерується один раз і лежить у томі.
 if [ -z "$KEYRING_PW" ]; then
     if [ ! -f "$HOME/.keyring-pw" ]; then
         head -c 32 /dev/urandom | base64 | tr -d '\n' > "$HOME/.keyring-pw"
         chmod 600 "$HOME/.keyring-pw"
-        echo "[entrypoint] згенеровано пароль кіраїнга"
+        echo "[entrypoint] згенеровано пароль gnome-keyring"
     fi
     KEYRING_PW=$(cat "$HOME/.keyring-pw")
 fi
 
 # --unlock сам створює колекцію login, якщо її ще немає.
- printf '%s' "$KEYRING_PW" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1 \
+printf '%s' "$KEYRING_PW" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1 \
     || echo "[entrypoint] gnome-keyring не розблокувався"
 sleep 1
 

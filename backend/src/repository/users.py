@@ -11,13 +11,6 @@ async def get_user_by_telegram_id(db: AsyncSession, telegram_id: int) -> User | 
     return result.scalar_one_or_none()
 
 
-async def create_user(db: AsyncSession, user: User) -> User:
-    db.add(user)
-    await db.commit()
-    await db.refresh(user)
-    return user
-
-
 async def recognise(
     db: AsyncSession, mongo: MongoConnector, telegram_id: int, username: str
 ) -> User | None:
@@ -52,6 +45,30 @@ async def recognise(
     user = await get_user_by_telegram_id(db, telegram_id)
     if user is not None and created is not None:
         user.is_new = True
+    return user
+
+
+async def link(
+    db: AsyncSession, telegram_id: int, username: str, member: dict, phone: str
+) -> User:
+    """Прив'язує акаунт до члена, чий номер підтверджено. Одним запитом, бо
+    кнопку з номером натискають і двічі поспіль."""
+    values = {
+        "telegram_username": username,
+        "first_name": member.get("first_name") or "",
+        "last_name": member.get("last_name") or "",
+        "phone_number": phone,
+        "linked_via": "phone",
+    }
+    user = await db.scalar(
+        insert(User)
+        .values(telegram_id=telegram_id, **values)
+        .on_conflict_do_update(index_elements=[User.telegram_id], set_=values)
+        .returning(User),
+        execution_options={"populate_existing": True},
+    )
+    await db.commit()
+    assert user is not None  # рядок є після вставки й після оновлення
     return user
 
 

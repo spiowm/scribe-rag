@@ -1,15 +1,13 @@
 import asyncio
+import contextlib
 import json
 import os
-import time
 from collections.abc import Callable
 from pathlib import Path
 
 # Вбудовані інструменти agy, які боту не потрібні: shell, файли, читання й
-# виконання URL. Headless-режим 1.2.10 і так їх відхиляє, а явні правила не
-# залежать від дефолту версії. Правил для search_web у 1.2.10 немає: формат
-# дозволяє лише command, read_file, write_file, read_url, mcp, execute_url і
-# unsandboxed (перевірено 23.11.2026).
+# виконання URL. Headless-режим і так їх відхиляє, а явні правила не залежать
+# від дефолту версії. Правила для search_web формат agy 1.2.10 не має.
 DENY = ("command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)")
 
 
@@ -83,8 +81,7 @@ def stale_answer(result: dict, previous: object) -> str | None:
     Структурований вивід agy — це виклик внутрішнього `finish`. Коли модель
     на пізньому ході пише відповідь звичайним текстом без `finish`, agy не
     завжди її доганяє й віддає `structured_output` попереднього ходу. Тоді
-    повторювались уже виконані виклики, а готова відповідь губилась
-    (4 з 9 багатокрокових прогонів на проді 21.11.2026).
+    повторювались уже виконані виклики, а готова відповідь губилась.
     """
     data = result.get("structured_output")
     text = (result.get("response") or "").strip()
@@ -112,14 +109,11 @@ class AgyProcess:
         self.turn_timeout = turn_timeout
         self.agent = agent
         self.proc: asyncio.subprocess.Process | None = None
-        self.conversation_id: str | None = None
         self.last_usage: dict = {}
         self.last_structured: object = None  # щоб розпізнати застарілий вивід
-        self.resumed: bool = False  # чи відкрилась саме та розмова, що просили
-        self.started_at: float = 0.0
 
     async def _read_event(self, timeout: float) -> dict:
-        """Читає з виходу agy наступу подію -- один рядок JSON"""
+        """Наступна подія з виходу agy — один рядок JSON."""
         proc = self.proc
         if proc is None or proc.stdout is None or proc.stderr is None:
             raise AgyError("agy is not running")
@@ -136,12 +130,10 @@ class AgyProcess:
             try:
                 return json.loads(raw)
             except json.JSONDecodeError:
-                continue  # рядок не JSON (якесь попередження) — пропускаємо
+                continue  # рядок не JSON (якесь попередження) пропускається
 
-    async def start(
-        self, conversation_id: str | None = None, last_usage: dict | None = None
-    ) -> str:
-        """Запускає agy і вертає номер розмови з першої події -- init"""
+    async def start(self) -> None:
+        """Запускає agy й чекає першої події — init."""
         args = [
             self.bin_path,
             "--input-format",
@@ -155,8 +147,6 @@ class AgyProcess:
             args += ["--json-schema", self.schema_path]
         if self.agent:
             args += ["--agent", self.agent]
-        if conversation_id:
-            args += ["--conversation", conversation_id]
 
         try:
             self.proc = await asyncio.create_subprocess_exec(
@@ -172,8 +162,7 @@ class AgyProcess:
             # Нема бінарника або теки під cwd. Без обгортки це не AgyError,
             # тому не повторюється і не видно серед інших збоїв agy.
             raise AgyError(f"не вдалося запустити agy: {exc}") from exc
-        self.last_usage = dict(last_usage or {})
-        self.started_at = time.monotonic()
+        self.last_usage = {}
 
         event = await self._read_event(timeout=30)
         if event.get("event") != "init":
@@ -183,14 +172,6 @@ class AgyProcess:
             error = result.get("error") if isinstance(result, dict) else None
             detail = f": {error}" if error else ""
             raise AgyError(f"очікував init, отримав {event.get('event')}{detail}")
-
-        new_id = event.get("conversation_id")
-        if not new_id:
-            raise AgyError("init прийшов без conversation_id")
-        self.conversation_id = new_id
-        # Невідомий номер agy мовчки замінює новою розмовою — тому звіряємо.
-        self.resumed = bool(conversation_id) and new_id == conversation_id
-        return new_id
 
     async def send(
         self, text: str, on_step: Callable[[str], None] | None = None
@@ -205,8 +186,12 @@ class AgyProcess:
         line = json.dumps(
             {"event": "user", "message": {"content": text}}, ensure_ascii=False
         )
-        proc.stdin.write((line + "\n").encode())
-        await proc.stdin.drain()
+        try:
+            proc.stdin.write((line + "\n").encode())
+            await proc.stdin.drain()
+        except ConnectionError as exc:
+            # agy помер, не дочитавши вхід; без обгортки не було б другої спроби.
+            raise AgyError("agy закрив вхід") from exc
 
         while True:
             event = await self._read_event(timeout=self.turn_timeout)
@@ -239,20 +224,20 @@ class AgyProcess:
             return result
 
     async def close(self) -> None:
-        proc = self.proc
-        if proc is None:
+        """Просить agy завершитись, а якщо не встиг чи чекати нема коли — вбиває."""
+        proc, self.proc = self.proc, None
+        if proc is None or proc.returncode is not None:
             return
-        if proc.returncode is None:  # None означає процес ще живий
-            try:
-                # Закрити вхід = «повідомлень більше не буде».
-                # agy це бачить і завершується сам.
-                if proc.stdin is not None:
-                    proc.stdin.close()
-                await asyncio.wait_for(proc.wait(), 10)
-            except (TimeoutError, ConnectionError):
-                try:
+        try:
+            if proc.stdin is not None:
+                proc.stdin.close()
+            await asyncio.wait_for(proc.wait(), 10)
+        except (TimeoutError, ConnectionError):
+            pass
+        finally:
+            # У finally, бо коли клієнт обриває стрім, anyio скасовує задачу ще
+            # раз саме тут: без kill процес лишався б жити поза семафором.
+            if proc.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
                     proc.kill()
-                except ProcessLookupError:
-                    pass
-                await proc.wait()
-        self.proc = None
+        await proc.wait()

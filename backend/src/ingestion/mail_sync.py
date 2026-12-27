@@ -28,10 +28,13 @@ KEY = "mail_sync"
 OVERLAP = timedelta(days=3)
 # Архів порожній: скільки брати зі скриньки.
 FIRST_RUN = timedelta(days=30)
+# Глибина пошуку листів, яких ще немає в колекції: лист, збережений перед збоєм
+# ембедингу чи Qdrant, наступні запуски мають підібрати.
+INDEX_BACK = timedelta(days=90)
 # Після старту застосунку: не разом з іншими задачами старту.
 START_DELAY = 60
 MESSAGE_ID = re.compile(r"<([^<>\s]+)>")
-# Найдовша пауза між листами групи з 2023 року — 7 днів (заміряно 12.12.2026).
+# Найдовша пауза між листами групи з 2023 року — 7 днів.
 # Довша тиша скоріше означає, що скринька бота перестала отримувати листи.
 QUIET = timedelta(days=10)
 
@@ -85,13 +88,13 @@ async def sync(gmail, repo, now: datetime) -> dict:
         raw, gmail_thread = await gmail.get_raw(gmail_id)
         try:
             from_group, refs = header_facts(raw)
-        except Exception:  # noqa: BLE001 — зламані заголовки
+            row = parse_message(raw) if from_group else None
+        except Exception:  # noqa: BLE001 — один зламаний лист не спиняє решту
             stats["broken"] += 1
             continue
         if not from_group:
             stats["foreign"] += 1
             continue
-        row = parse_message(raw)
         if row is None:
             stats["broken"] += 1
             continue
@@ -106,8 +109,7 @@ async def sync(gmail, repo, now: datetime) -> dict:
         stats["stored"] = await mail_rows.upsert_messages(
             db, [row for row, _, _ in items]
         )
-    # Нові треди почались у цьому вікні; ще один запас — на дату відправника.
-    indexed = await index_letters(repo, since - OVERLAP, None)
+    indexed = await index_letters(repo, since - INDEX_BACK, None)
     stats["indexed"] = indexed["letters"]
     return stats
 

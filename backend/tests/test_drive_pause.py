@@ -183,6 +183,9 @@ def test_index_retains_paused_points_and_resumes(monkeypatch, full):
                 "removed": ("old", WORK, ""),
             }
 
+        async def set_scopes(self, scopes):
+            assert set(scopes.values()) == {PAUSED}  # диск повернувся з паузи
+
         async def reindex(self, fresh_nodes, stale_ids):
             self.stale = stale_ids
             self.fresh = {node.metadata["source_id"] for node in fresh_nodes}
@@ -260,7 +263,9 @@ def test_drive_access_view_and_direct_read_exclude_paused_for_any_role(monkeypat
         assert [row["id"] for row in view["drives"]] == [WORK]
         assert view["no_access"] == []
         with pytest.raises(HTTPException) as exc:
-            await drives.toggle(SimpleNamespace(drive_id=PAUSED), user, db, mongo)
+            await drives.set_drive(
+                SimpleNamespace(drive_id=PAUSED, enabled=False), user, db, mongo
+            )
         assert exc.value.status_code == 403
         assert await documents.get_document(db, "closed", scopes) is None
         assert (await documents.get_document(db, "open", scopes)).scope == WORK

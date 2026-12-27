@@ -1,22 +1,17 @@
 """Де шукати: що завжди, диски людини з перемикачами й диски без доступу."""
 
-import logging
-
 from aiogram import F, Router, types
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
-from aiogram.types import InputRichMessage
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from src import rich
 from src.api_client import ApiClient
 from src.handlers.access import GROUP_PREFIX
 
-logger = logging.getLogger(__name__)
-
 router = Router()
 
-# drive_id — 19 символів, разом із префіксом ~25 байт із 64 дозволених.
+# `drive:on:<id>`. Кнопка несе бажаний стан, а не «перемкни»: інакше кнопка в
+# старому повідомленні робила б протилежне до того, що на ній написано.
 PREFIX = "drive:"
 
 
@@ -72,29 +67,15 @@ def render(view: dict) -> tuple[str, types.InlineKeyboardMarkup | None]:
     for d in drives:
         kb.button(
             text=f"{'✅' if d['on'] else '⏸'} {d['name']}",
-            callback_data=PREFIX + d["id"],
+            callback_data=f"{PREFIX}{'off' if d['on'] else 'on'}:{d['id']}",
         )
     kb.adjust(3)
     return "\n".join(lines), kb.as_markup()
 
 
 async def show(message: types.Message, view: dict, edit: bool = False) -> None:
-    """Як у /access: якщо Телеграм markdown не прийняв — той самий текст без
-    розмітки."""
     text, kb = render(view)
-    send = message.edit_text if edit else message.reply_rich
-    try:
-        await send(
-            rich_message=InputRichMessage(markdown=rich.prepare(text)),
-            reply_markup=kb,
-        )
-    except TelegramBadRequest as exc:
-        if "message is not modified" in str(exc):
-            return
-        logger.warning("/drives: markdown не розібрався", exc_info=True)
-        await send(
-            rich_message=InputRichMessage(html=rich.plain(text)), reply_markup=kb
-        )
+    await rich.send(message.edit_text if edit else message.reply_rich, text, kb)
 
 
 @router.message(Command("drives"))
@@ -108,11 +89,16 @@ async def cmd_drives(message: types.Message, api_client: ApiClient):
 
 
 @router.callback_query(F.data.startswith(PREFIX))
-async def on_toggle(callback: types.CallbackQuery, api_client: ApiClient):
+async def on_press(callback: types.CallbackQuery, api_client: ApiClient):
     assert callback.data
-    view = await api_client.toggle_drive(
-        callback.from_user.id, callback.data.removeprefix(PREFIX)
-    )
+    state, _, drive_id = callback.data.removeprefix(PREFIX).partition(":")
+    if drive_id:
+        view = await api_client.set_drive(
+            callback.from_user.id, drive_id, enabled=state == "on"
+        )
+    else:
+        # Кнопка старого формату `drive:<id>`: лише показати чинний стан.
+        view = await api_client.drives(callback.from_user.id)
     if view is None:
         await callback.answer("До цього диска в тебе немає доступу", show_alert=True)
         return

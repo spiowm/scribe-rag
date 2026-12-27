@@ -5,7 +5,6 @@
 # та credentials Google Drive прямо в образ.
 .env
 .env.*
-!.env-example
 
 __pycache__/
 *.py[cod]
@@ -13,8 +12,5 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 
-.git/
-.gitignore
 tests/
-README.md
 dev.py

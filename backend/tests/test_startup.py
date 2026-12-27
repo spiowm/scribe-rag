@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import make_url
 
 from src.api import main
 from src.config import settings
@@ -26,3 +27,8 @@ def test_backend_without_secrets_fails_before_connectors(monkeypatch):
     assert str(err.value) == (
         "Backend не стартує: не задано NOTION_TOKEN, R2_SECRET_ACCESS_KEY"
     )
+
+
+def test_database_password_may_have_any_characters(monkeypatch):
+    monkeypatch.setattr(settings, "POSTGRES_PASSWORD", "a@b:c/d%e#f?")
+    assert make_url(settings.POSTGRES_URL).password == "a@b:c/d%e#f?"

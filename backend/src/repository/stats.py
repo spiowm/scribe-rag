@@ -1,7 +1,7 @@
 """Зведення для власника: скільком бот помагає, як швидко і що оцінили.
 
 Запити тут навмисно сирим SQL: це аналітика з віконними й ordered-set
-функціями (`lag`, `percentile_cont`), і на ORM вона читалася б утричі довше,
+функціями (`percentile_cont`), і на ORM вона читалася б утричі довше,
 ніж сама ідея.
 """
 
@@ -24,11 +24,7 @@ with bounds as (
 ),
 paired as (
     select m.role, m.created_at, m.rating,
-           -- Тривалість генерації: питання штампується на початку запиту,
-           -- відповідь — у кінці, тож різниця пари і є часом відповіді.
-           extract(epoch from m.created_at
-                   - lag(m.created_at) over (partition by m.session_id
-                                             order by m.id)) as secs
+           (m.run->>'seconds')::float as secs
     from messages m
 )
 select
@@ -59,7 +55,7 @@ from paired
 RATED = text("""
 select a.rating, a.created_at, a.content as answer,
        u.telegram_username,
-       -- журнал прогону (`chain.run_record`); у відповідей до M1 — null
+       -- журнал прогону (`journal.run_record`); у найстаріших відповідей — null
        a.run,
        (select q.content from messages q
          where q.session_id = a.session_id

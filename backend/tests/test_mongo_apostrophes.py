@@ -33,7 +33,7 @@ def test_fold_makes_modifier_apostrophe_a_separator():
 
 
 def test_partial_match_note_ignores_apostrophe_kind():
-    from src.generation.tools import _partial_match_note
+    from src.generation.member_tools import _partial_match_note
 
     person = [{"first_name": "Мар'ян", "last_name": "Приклад'як"}]
     for query in ["Марʼян Приклад'як", "Мар’ян Прикладʼяк", "Мар'ян Приклад'як"]:
@@ -45,7 +45,7 @@ def test_partial_match_note_ignores_apostrophe_kind():
 def test_match_score_ignores_spaces_around_names():
     from src.connectors.mongo import _match_score
 
-    tokens = ["ярина", "мінчак"]
-    padded = {"first_name": "Ярина", "last_name": "Мінчак "}
-    namesake = {"first_name": "Ростислав", "last_name": "Мінчак"}
+    tokens = ["ярина", "прикладяк"]
+    padded = {"first_name": "Ярина", "last_name": "Прикладяк "}
+    namesake = {"first_name": "Ростислав", "last_name": "Прикладяк"}
     assert _match_score(padded, tokens) > _match_score(namesake, tokens)

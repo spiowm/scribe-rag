@@ -35,11 +35,15 @@ services:
     environment:
       POSTGRES_HOST: postgres
       QDRANT_HOST: qdrant
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
       NOTION_TOKEN: ${NOTION_TOKEN:?}
       GEMINI_API_KEY: ${GEMINI_API_KEY:?}
       MONGO_URI: ${MONGO_URI:?}
       GOOGLE_DRIVE_CREDENTIALS_JSON: ${GOOGLE_DRIVE_CREDENTIALS_JSON:?}
+      # agy — через підписку, gemini — через платний API
+      LLM_PROVIDER: ${LLM_PROVIDER:-agy}
       # модель відповідей agy без дефолту; список — `agy models`
       AGY_MODEL: ${AGY_MODEL:-}
       AGY_MCP_URL: ${AGY_MCP_URL:-}
@@ -71,6 +75,14 @@ services:
     ports:
       # На сервері 8000 зайнятий самим Coolify, тому номер теж змінною.
       - "${BIND_ADDR:-127.0.0.1}:${BACKEND_HOST_PORT:-8000}:8000"
+    healthcheck:
+      # Бот чекає на нього: повідомлення, прочитане до кінця міграцій, дістало б
+      # відповідь про збій, а непрочитане зберігає Telegram.
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 120s
     depends_on:
       postgres:
         condition: service_healthy
@@ -84,11 +96,13 @@ services:
       BACKEND_URL: http://backend:8000
       BOT_TOKEN: ${BOT_TOKEN:?}
       ADMIN_TELEGRAM_ID: ${ADMIN_TELEGRAM_ID:-}
+      # адреса для людини в /mcp_login
+      MCP_URL: ${MCP_PUBLIC_URL:?}/mcp
       INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:?задай INTERNAL_API_TOKEN, однаковий для backend і bot}"
       # Coolify дописує кожному сервісу `env_file` з усіма змінними застосунку,
       # а `environment` має пріоритет. Секрети інших сервісів тому перекрито
-      # явно. Непорожнім рядком: порожній Coolify 4.1.2 замінює значенням
-      # змінної з панелі.
+      # явно, тут і в `mcp`. Непорожнім рядком: порожній Coolify замінює
+      # значенням змінної з панелі. Новий секрет дописувати в обидва списки.
       POSTGRES_PASSWORD: unused
       NOTION_TOKEN: unused
       GEMINI_API_KEY: unused
@@ -101,7 +115,7 @@ services:
       KEYRING_PW: unused
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
 
   mcp:
     # Той самий образ, що й backend, але запускає лише публічну частину:
@@ -112,20 +126,22 @@ services:
     environment:
       POSTGRES_HOST: postgres
       QDRANT_HOST: qdrant
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
       GEMINI_API_KEY: ${GEMINI_API_KEY:?}
       MONGO_URI: ${MONGO_URI:?}
       PUBLIC_URL: ${MCP_PUBLIC_URL:?}
+      # бот, який видає код входу
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-best_lviv_assistant_bot}
+      # доступ власника до дисків той самий, що в боті
+      ADMIN_TELEGRAM_ID: ${ADMIN_TELEGRAM_ID:-}
       # Не секрет: `who_am_i` з нього бачить, які диски підключені.
       GOOGLE_DRIVE_IDS: ${GOOGLE_DRIVE_IDS:-}
       GOOGLE_DRIVE_FULL_MEMBERS_GROUP: ${GOOGLE_DRIVE_FULL_MEMBERS_GROUP:-}
       GOOGLE_DRIVE_ADMIN_GROUP: ${GOOGLE_DRIVE_ADMIN_GROUP:-}
       GOOGLE_DRIVE_PAUSED_IDS: ${GOOGLE_DRIVE_PAUSED_IDS:-}
-      # Публічному сервісу секрети Notion, Drive, R2, бота й внутрішнього API
-      # не потрібні, а контейнер відкритий в інтернет. Coolify однаково
-      # дописує `env_file` з усіма змінними застосунку, тому їх перекрито явно
-      # (`environment` має пріоритет над `env_file`). Непорожнім рядком:
-      # порожній Coolify 4.1.2 замінює значенням змінної з панелі.
+      # Контейнер відкритий в інтернет: зайвих секретів у ньому бути не має.
       NOTION_TOKEN: unused
       GOOGLE_DRIVE_CREDENTIALS_JSON: unused
       GMAIL_TOKEN_JSON: unused
@@ -144,7 +160,7 @@ services:
         condition: service_started
       # Міграції застосовує backend при старті.
       backend:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   postgres_data:

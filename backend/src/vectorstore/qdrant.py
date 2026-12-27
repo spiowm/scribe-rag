@@ -31,6 +31,7 @@ from qdrant_client.http.models import (
     VectorParams,
 )
 
+from src.embedding import VECTOR_SIZE
 from src.ingestion.schemas import GENERAL, ChunkPayload, SearchHit
 from src.text import APOSTROPHES
 
@@ -38,8 +39,7 @@ logger = logging.getLogger(__name__)
 
 # Токенізатор WORD вважає `ʼ` (U+02BC) літерою, а решту апострофів — пробілом:
 # `ІЯКʼ17` одне слово, `ІЯК’17` два, `ІЯК17` знову одне. У документах трапляються
-# усі три (ІЯК: 24 склеєних, 20 з `ʼ`, 60 з іншими апострофами), тож фільтр за
-# однією формою губить решту.
+# усі три, тож фільтр за однією формою губить решту.
 _IN_WORD_APOSTROPHE = re.compile(rf"(?<=\w)[{APOSTROPHES}](?=\w)")
 # Літери й рівно дві цифри в кінці: склеєна хвиля чи рік (`ІЯК17`, `HACK10`).
 _GLUED_YEAR = re.compile(r"^(.*[^\W\d_])(\d{2})$")
@@ -58,12 +58,11 @@ def term_forms(term: str) -> list[str]:
 
 
 QDRANT_TIMEOUT = 30  # секунд
-VECTOR_SIZE = 3072  # gemini-embedding-2
-# Найбільша частота назви, за якої для неї ще йде окремий запит. Стала, а
-# не 4 × limit: інакше MCP з limit 8 відкидав прізвища, які бот з limit 25
-# бере. У журналі MCP 26 зі 102 викликів із назвами лишались без жодної,
-# і в трьох векторний топ-8 не мав жодного фрагмента з людиною з питання.
+UPSERT_BATCH = 128
+# Найбільша частота назви, за якої для неї ще йде окремий запит. Не залежить від
+# limit: інакше MCP з limit 8 відкидав би прізвища, які бот з limit 25 бере.
 RARE_MAX_DF = 100
+RARE_TERMS = 2  # на стільки найрідкісніших назв ідуть окремі запити
 
 
 def term_filter(term: str, fields: tuple[str, ...] = ("text",)) -> Filter:
@@ -86,20 +85,11 @@ async def rare_terms(
     max_df: int = RARE_MAX_DF,
     fields: tuple[str, ...] = ("text",),
 ) -> list[str]:
-    """Лишає до двох найрідкісніших назв із тих, що взагалі є в колекції.
+    """Лишає `RARE_TERMS` найрідкісніших назв із тих, що взагалі є в колекції.
 
-    Поріг не про якість — окремий запит на кожну назву й так не дає
-    частій витіснити рідку. Він про те, чи є сенс платити за назву
-    місцем у контексті. Запит із фільтром повертає щонайбільше limit
-    із df тих чанків, що містять слово, тобто показує min(df, limit) / df
-    від усіх згадок. Для бота (limit 25) поріг 100 — це щонайменше
-    чверть, ще пошук. За df 324 («Notion») це 8%, тобто вже просто
-    перетасовка того, що й так знайшлося без фільтра. Для MCP (limit 8)
-    частка менша, але прізвище з df 40–90 часто взагалі не потрапляє у
-    векторний топ, і тоді ці 8 фрагментів — єдині про людину.
-
-    Нуль відсікаємо з іншої причини: якщо модель дала форму, якої в базі
-    немає, запит із таким фільтром вернув би порожнечу.
+    Часта назва не варта місця в контексті: запит із фільтром показав би лише
+    малу частку її згадок, перетасовку того, що й так знайшлося. Прізвище з
+    десятками згадок, навпаки, часто не потрапляє у векторний топ зовсім.
 
     Рахується лише в `allowed`: інакше частота слова в закритих дисках і
     впливала б на пошук, і видавала б, що таке слово там є.
@@ -117,25 +107,19 @@ async def rare_terms(
     counts = await asyncio.gather(*(_count(t) for t in dict.fromkeys(terms)))
     usable = [(term, cnt) for term, cnt in counts if 0 < cnt <= max_df]
     usable.sort(key=lambda pair: pair[1])
-    return [term for term, _ in usable[:2]]
+    return [term for term, _ in usable[:RARE_TERMS]]
 
 
 class QdrantRepository:
     # Надбавка до скору загального (Notion і загальний диск), коли в пошуку є
     # і робочі диски: інакше списки й чернетки подій витісняють хендбуки з
-    # питань, що до події не стосуються. Заміряно з усім диском BTW, разом із
-    # таблицями (08.11): у питаннях не про події фрагментів диска з 25 без
-    # надбавки 6.5, з 0.01 — 3.5, з 0.02 — 1.8, і топ-5 без диска зберігається
-    # повністю; еталон питань про випуски BTW той самий за всіх трьох (31/32 у
-    # топ-25, 29/32 у топ-5). У пілоті 0.04 уже ламав пошук по випусках.
-    # Перезаміряти з кожним новим диском.
+    # питань, що до події не стосуються. Значення із заміру: 0.04 уже ламає пошук
+    # по випусках подій. Перезаміряти з кожним новим диском.
     GENERAL_BONUS = 0.02
     # У скільки разів більше кандидатів брати, щоб надбавці було з чого вибирати.
     BONUS_POOL = 3
-    # Точний перебір замість HNSW: на 7 тис. точок той самий час (медіана 17 мс
-    # з дисками), а HNSW з типовим ef міняв топ-5 в 11 із 201 справжнього
-    # питання, і щоразу по-іншому після reindex — заміри бонусу між прогонами
-    # тоді не порівнянні (`research/qdrant-exact/`). Переглянути від ~100 тис. точок.
+    # Точний перебір замість HNSW: той після кожного reindex міняв топ по-іншому,
+    # а час на кількох тисячах точок однаковий. Переглянути від ~100 тис. точок.
     EXACT = SearchParams(exact=True)
     RARE_MAX_DF = RARE_MAX_DF
 
@@ -146,9 +130,8 @@ class QdrantRepository:
         embedding_model: GoogleGenAIEmbedding,
     ) -> None:
         self.alias = collection_name
-        # Явно: без нього REST-клієнт бере 5 с httpx. Scroll по колекції на 70 тис.
-        # точок одразу після рестарту Qdrant їх не вкладав, і синк Notion падав
-        # на `index_state` (23.11.2026).
+        # Типових 5 с httpx не вистачає на scroll усієї колекції одразу після
+        # рестарту Qdrant.
         self.qdrant_client = AsyncQdrantClient(url=url, timeout=QDRANT_TIMEOUT)
         self.embedding_model = embedding_model
 
@@ -163,7 +146,7 @@ class QdrantRepository:
         """Векторний пошук плюс окремий запит на кожну власну назву.
 
         Назви вектор знаходить погано: вони самі нічого не означають.
-        Тому на кожну робимо той самий векторний запит, але з фільтром
+        Тому на кожну йде той самий векторний запит, але з фільтром
         «фрагмент містить це слово» — там кандидатів одиниці, і потрібний
         виринає. Окремий запит на назву, а не один спільний фільтр: спільний
         фільтр пропускає обʼєднання, і часта назва знову витісняє рідку.
@@ -328,12 +311,36 @@ class QdrantRepository:
 
         return state
 
+    async def set_scopes(self, scopes: dict[str, str]) -> None:
+        """Міняє доступ до документів ({source_id: scope}) у живій колекції."""
+        for source_id, scope in scopes.items():
+            await self.qdrant_client.set_payload(
+                collection_name=self.alias,
+                payload={"scope": scope},
+                points=Filter(
+                    must=[
+                        FieldCondition(
+                            key="source_id", match=MatchValue(value=source_id)
+                        )
+                    ]
+                ),
+                wait=True,
+            )
+
     async def reindex(self, fresh_nodes: list[TextNode], stale_ids: set[str]) -> int:
+        """Нова колекція з незмінених точок і `fresh_nodes`, далі перемикання аліасу.
+
+        Ембединг іде першим, бо збоїть найчастіше (квота, мережа), а перерваний
+        після створення колекції синк лишає повну копію індексу. Копію, що
+        лишилась від убитого процесу, прибирає наступний запуск.
+        """
+        await self._cleanup_old_collections()
+        points = await self._embed(fresh_nodes)
         current = await self._current_collection()
         new = await self._create_collection()
         copied = await self._copy_points(current, new, stale_ids) if current else 0
-        added = await self._upsert_nodes(new, fresh_nodes)
-        total = copied + added
+        await self._upsert(new, points)
+        total = copied + len(points)
 
         if current:
             before = (await self.qdrant_client.get_collection(current)).points_count
@@ -348,7 +355,7 @@ class QdrantRepository:
             await self._cleanup_old_collections()
         except Exception:
             logger.exception("не вдалось прибрати старі колекції")
-        return copied + added
+        return total
 
     async def _create_collection(self) -> str:
         # мілісекунди: дві колекції в ту саму секунду (створення на старті й
@@ -366,8 +373,8 @@ class QdrantRepository:
         await self._index_scope(name)
         return name
 
-    # `word`, а не `multilingual`: той викидав окремі числа, тож `CTF'24`
-    # фільтрував по всьому CTF, а `2019` не знаходив нічого (F9, пілот 12.10).
+    # `word`, а не `multilingual`: той викидає окремі числа, тож `CTF'24`
+    # фільтрував би по всьому CTF, а `2019` не знаходив би нічого.
     TEXT_INDEX = TextIndexParams(
         type=TextIndexType.TEXT,
         tokenizer=TokenizerType.WORD,
@@ -407,18 +414,16 @@ class QdrantRepository:
         """Копіює точки з однієї колекції в іншу, крім документів зі stale_ids."""
         total_copied = 0
         offset = None
-        batch_size = 128  # такий самий розмір батчу, як і в _upsert_nodes
 
         while True:
             records, next_offset = await self.qdrant_client.scroll(
                 collection_name=src,
                 offset=offset,
-                limit=batch_size,
+                limit=UPSERT_BATCH,
                 with_payload=True,
                 with_vectors=True,
             )
 
-            # Відкидаємо точки, чий документ застарів чи оновлюється
             valid_points = [
                 PointStruct(id=r.id, vector=r.vector, payload=r.payload)
                 for r in records
@@ -438,36 +443,26 @@ class QdrantRepository:
 
         return total_copied
 
-    async def _upsert_nodes(self, collection_name: str, nodes: list[TextNode]) -> int:
+    async def _embed(self, nodes: list[TextNode]) -> list[PointStruct]:
         if not nodes:
-            return 0
-
-        points: list[PointStruct] = []
-
+            return []
         texts = [node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes]
         vectors = await self.embedding_model.aget_text_embedding_batch(texts)
-
-        for i, node in enumerate(nodes):
-            payload = ChunkPayload(
-                text=node.text,
-                **node.metadata,
+        return [
+            PointStruct(
+                id=node.node_id,
+                vector=vector,
+                payload=ChunkPayload(text=node.text, **node.metadata).model_dump(),
             )
-            points.append(
-                PointStruct(
-                    id=node.node_id,
-                    vector=vectors[i],
-                    payload=payload.model_dump(),
-                )
-            )
+            for node, vector in zip(nodes, vectors, strict=True)
+        ]
 
-        batch_size = 128
-        for i in range(0, len(points), batch_size):
+    async def _upsert(self, collection_name: str, points: list[PointStruct]) -> None:
+        for i in range(0, len(points), UPSERT_BATCH):
             await self.qdrant_client.upsert(
                 collection_name=collection_name,
-                points=points[i : i + batch_size],
+                points=points[i : i + UPSERT_BATCH],
             )
-
-        return len(points)
 
     async def _cleanup_old_collections(self) -> int:
         """Видаляє старі колекції цього аліасу, крім поточної.

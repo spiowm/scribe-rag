@@ -34,6 +34,14 @@ def test_masked_when_followed_by_number_or_word():
         assert mask(src) == (expected, 1), src
 
 
+def test_masked_when_preceded_by_a_number():
+    card = "4111 1111 1111 1111"
+    for before in ("№2 ", "0000000001 ", "12.05.2026 ", "12/27 "):
+        assert mask(before + card) == (f"{before}[номер картки]", 1), before
+    assert mask(f"{card} {card}") == ("[номер картки] [номер картки]", 2)
+    assert mask(card.replace(" ", "\u00a0")) == ("[номер картки]", 1)
+
+
 def test_phones_and_dates_untouched():
     src = "Тел. +380000000001, 0000000002, 12.05.2026, 2026-05-12"
     assert mask(src) == (src, 0)
@@ -77,6 +85,8 @@ def test_numbers_that_pass_luhn_by_chance_untouched():
     for src in (
         "01110110 01000111 01100101 00100000",
         "https://example.test/item/1000000000000008.2",
+        "https://example.test/events/4111111111111111/",
+        "2023 2024 2025 2026",
         # ряд таблиці цін: 4 000 6 000 8 000 10 001 разом проходять Luhn
         "Вартість пакету, грн 4 000 6 000 8 000 10 001",
     ):

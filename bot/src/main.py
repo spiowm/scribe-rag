@@ -2,6 +2,7 @@ import asyncio
 import logging
 
 from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
 from aiogram.types import (
     BotCommand,
     BotCommandScopeAllPrivateChats,
@@ -17,6 +18,7 @@ from src.handlers import (
     commands,
     digest,
     drives,
+    errors,
     inline_ask,
     inline_choice,
     onboarding,
@@ -28,12 +30,17 @@ from src.sender import Sender
 
 logging.basicConfig(level=logging.INFO)
 
-bot = Bot(token=settings.BOT_TOKEN)
+bot = Bot(
+    token=settings.BOT_TOKEN,
+    # Питання могли видалити, поки бот думав: відповідь іде без цитати.
+    default=DefaultBotProperties(allow_sending_without_reply=True),
+)
 dp = Dispatcher()
 # У групах і каналах доступний лише інлайн.
 dp.update.outer_middleware(PrivateOnly())
 dp.update.outer_middleware(Sender())
 
+dp.include_router(errors.router)
 dp.include_router(commands.router)
 dp.include_router(onboarding.router)
 dp.include_router(rating.router)
@@ -45,7 +52,7 @@ dp.include_router(digest.router)
 dp.include_router(inline_ask.router)
 dp.include_router(stickers.router)
 dp.include_router(inline_choice.router)
-# chat.router останній: у ньому @router.message() ловить усе, що не розібрали вище.
+# chat.router останній: він бере будь-який текст, зокрема команди.
 dp.include_router(chat.router)
 
 
@@ -53,7 +60,8 @@ dp.include_router(chat.router)
 DESCRIPTION = (
     "Асистент BEST Lviv. Відповідає на питання про людей, івенти, процеси й "
     "документи осередку і дає посилання на джерела.\n\n"
-    "Для членів BEST Lviv: після Start підтверди членство номером телефону."
+    "Для членів BEST Lviv: натисни Start. Якщо не впізнаю тебе сам, попрошу номер "
+    "телефону."
 )
 SHORT_DESCRIPTION = (
     "Асистент BEST Lviv: відповіді з бази знань осередку з посиланнями на джерела."
@@ -95,7 +103,7 @@ async def on_startup(dispatcher: Dispatcher, bot: Bot) -> None:
 
 async def on_shutdown(dispatcher: Dispatcher) -> None:
     dispatcher["digest_task"].cancel()
-    await inline_ask.stop()
+    await asyncio.gather(chat.stop(), inline_ask.stop())
     await dispatcher["api_client"].close()
 
 
@@ -104,7 +112,7 @@ dp.shutdown.register(on_shutdown)
 
 
 async def main():
-    await dp.start_polling(bot, drop_pending_updates=True)
+    await dp.start_polling(bot)
 
 
 if __name__ == "__main__":

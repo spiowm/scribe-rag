@@ -14,7 +14,8 @@ from src.generation.prompts import (
     user_context,
 )
 from src.generation.render import mcp_tools, result_text
-from src.generation.tools import TOOLS, Limits
+from src.generation.tool_spec import Limits
+from src.generation.tools import TOOLS
 from src.ingestion.schemas import GENERAL
 from src.models.mcp_call import McpCall
 from src.models.user import User
@@ -35,7 +36,7 @@ async def list_tools(_ctx, _params) -> types.ListToolsResult:
     return types.ListToolsResult(tools=[*tools, WHO_AM_I])
 
 
-# Лише для MCP (M8): бот кладе картку співрозмовника в системний промпт, а
+# Лише для MCP: бот кладе картку співрозмовника в системний промпт, а
 # веб-чат її не має, і «хто мій ангел» там не працював. Боту ж інструмент
 # коштував би опису в кожному запиті без жодної користі.
 WHO_AM_I = types.Tool(

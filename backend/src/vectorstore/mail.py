@@ -20,9 +20,10 @@ from qdrant_client.http.models import (
     VectorParams,
 )
 
+from src.embedding import VECTOR_SIZE
 from src.vectorstore.qdrant import (
     RARE_MAX_DF,
-    VECTOR_SIZE,
+    RARE_TERMS,
     QdrantRepository,
     rare_terms,
     term_filter,
@@ -80,7 +81,7 @@ class MailRepository:
     }
 
     # Скільки кандидатів брати на кожен лист видачі: довгий лист буває кількома
-    # фрагментами (у 2025–2026 роках лише 57% листів — один фрагмент).
+    # фрагментами.
     POOL = 2
 
     def __init__(
@@ -260,8 +261,7 @@ class MailRepository:
                 must=allowed,
                 should=[term_filter(term, self.TERM_FIELDS) for term in used],
             ),
-            # рідкісна назва — до RARE_MAX_DF фрагментів, назв щонайбільше дві
-            limit=2 * RARE_MAX_DF,
+            limit=RARE_TERMS * RARE_MAX_DF,
             with_payload=["message_id"],
         )
         return len({point.payload["message_id"] for point in points if point.payload})

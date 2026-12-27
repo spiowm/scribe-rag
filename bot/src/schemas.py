@@ -1,15 +1,6 @@
 from pydantic import BaseModel
 
 
-class ChatRequest(BaseModel):
-    telegram_id: int
-    message: str
-
-
-class ChatResponse(BaseModel):
-    reply: str
-
-
 class StickerSearchItem(BaseModel):
     id: str
     file_id: str

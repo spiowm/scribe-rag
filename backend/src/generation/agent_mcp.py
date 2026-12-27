@@ -20,7 +20,7 @@ from mcp.server.lowlevel.server import Server
 
 from src.config import settings
 from src.generation.render import mcp_tools, result_text
-from src.generation.tools import Limits
+from src.generation.tool_spec import Limits
 
 logger = logging.getLogger(__name__)
 
@@ -74,17 +74,19 @@ def agent_tools() -> list[types.Tool]:
 def pages(tool: str, args: dict, result: dict) -> list[str]:
     """Результат текстом, порізаний на сторінки до PAGE_BYTES."""
 
-    def render(items: list[dict]) -> str:
-        return result_text(tool, args, {**result, "results": items}, LIMITS)
+    def render(items: list[dict], skip: int) -> str:
+        part = {**result, "results": items, "skip": skip}
+        return result_text(tool, args, part, LIMITS)
 
     if tool in SEARCHES and result.get("results"):
         # по цілих фрагментах, щоб кожен лишався зі своїм посиланням
-        batches: list[list[dict]] = [[]]
-        for item in result["results"]:
-            if batches[-1] and len(render([*batches[-1], item]).encode()) > PAGE_BYTES:
-                batches.append([])
-            batches[-1].append(item)
-        return [render(batch) for batch in batches]
+        batches: list[tuple[int, list[dict]]] = [(0, [])]
+        for n, item in enumerate(result["results"]):
+            skip, batch = batches[-1]
+            if batch and len(render([*batch, item], skip).encode()) > PAGE_BYTES:
+                batches.append((n, []))
+            batches[-1][1].append(item)
+        return [render(batch, skip) for skip, batch in batches]
     text = result_text(tool, args, result, LIMITS)
     if len(text.encode()) <= PAGE_BYTES:
         return [text]

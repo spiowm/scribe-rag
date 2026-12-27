@@ -8,13 +8,14 @@ from llama_index.core.utils import get_tokenizer
 
 from src.ingestion.doc_tabs import TAB_RE, TAB_SEP
 from src.ingestion.schemas import ChunkMetadata
+from src.ingestion.sheets import HEAD
 from src.text import APOSTROPHES
 
 # Мінетси — протоколи зборів: репліки «Ім'я: текст» у розділах «Звітність …»,
 # «Вибори …». Нарізка за репліками зберігає зв’язок питання з відповіддю,
 # а заголовок розділу в кожному фрагменті вказує, кого й що обговорюють.
-# Шлях загального диска — від його кореня, мінетси лежать у `Documents`.
-MINUTES = "Documents/2. Minutes"
+# Упізнаються за текою, тож її номер і місце на диску можуть змінюватись.
+MINUTES = re.compile(r"(?:^|/)[^/]*\b(?:minutes|мінетси)\b", re.IGNORECASE)
 
 UP = "A-ZА-ЯІЇЄҐ"
 LO = f"a-zа-яіїєґ{APOSTROPHES}\\-"
@@ -129,7 +130,6 @@ def question_starts(text: str) -> set[int]:
     return questions - answers
 
 
-SHEET = "## Аркуш"  # початок аркуша в тексті таблиці (`sheets.HEAD`)
 # Фрагмент таблиці: опис зазвичай 260 токенів (90% — до 700), тож 2000 лишає
 # цілим майже все. Межа ембедингу gemini-embedding-2 — 8192, довше обрізається мовчки.
 TABLE_CHUNK = 2000
@@ -157,7 +157,7 @@ class Chunker:
         nodes: list[TextNode] = []
         for tab, part in split_tabs(text):
             tab_fields = {**fields, "section": tab} if tab else fields
-            if metadata.path.startswith(MINUTES):
+            if MINUTES.search(metadata.path):
                 nodes += self._minutes(part, tab_fields)
             else:
                 nodes += self._split(part, tab_fields)
@@ -236,10 +236,10 @@ class Chunker:
             parser._get_metadata_str(Document(text="", metadata=fields))
         )
         lines = text.strip().split("\n")
-        prefix = [] if lines[0].startswith(SHEET) else [lines.pop(0)]
+        prefix = [] if lines[0].startswith(HEAD) else [lines.pop(0)]
         sheets: list[list[str]] = []
         for line in lines:
-            if line.startswith(SHEET) or not sheets:
+            if line.startswith(HEAD) or not sheets:
                 sheets.append([])
             sheets[-1].append(line)
 

@@ -16,10 +16,11 @@ from src.api.dependencies import (
     get_rag_chain,
     get_user,
 )
-from src.api.schemas import CardRequest, ChatRequest, ChatResponse, RateRequest
+from src.api.schemas import CardRequest, ChatRequest, RateRequest
 from src.config import settings
 from src.connectors.mongo import MongoConnector
-from src.generation.chain import LAST_RUN, RagChain, run_record
+from src.generation.chain import RagChain
+from src.generation.journal import LAST_RUN, run_record
 from src.generation.prompts import drive_context, inline_context
 from src.generation.sources import tag_sources
 from src.generation.tools import TOOLS
@@ -207,7 +208,7 @@ async def process_message_stream(
     user: User = Depends(get_user),
     memes: MemeRepository = Depends(get_memes),
 ):
-    """Те саме, що /chat/, але статуси йдуть одразу, а відповідь — у кінці.
+    """Відповідь рядками NDJSON: статуси йдуть одразу, відповідь — у кінці.
 
     Питання з інлайну не бачить розмови з ботом і не потрапляє в неї: відповідь
     читає весь чужий чат. З тієї ж причини до неї не додаються реакція,
@@ -225,6 +226,9 @@ async def process_message_stream(
             hint = await build_context_hint(db, session.id, window)
         member, scopes = await access.caller(db, chain.mongo, user)
         drives = await access.drive_facts(db, user.id, member, settings.GOOGLE_DRIVES)
+        # Кінець транзакції повертає з'єднання в пул: відповідь готується до
+        # кількох хвилин, і зайняті весь цей час з'єднання вичерпали б його.
+        await db.commit()
         if inline == "general":
             scopes = [GENERAL]
             # Без доступів «Шукав у» під джерелами показує лише загальну базу.
@@ -324,7 +328,9 @@ async def process_message_stream(
                 + "\n"
             )
         except Exception as exc:  # noqa: BLE001
-            yield json.dumps({"type": "error", "text": str(exc)}) + "\n"
+            logger.exception("відповідь не вдалась")
+            text = str(exc) or type(exc).__name__
+            yield json.dumps({"type": "error", "text": text}) + "\n"
         finally:
             free_slot(user.id)
             for pending_task in (media, getter, task):
@@ -332,44 +338,3 @@ async def process_message_stream(
             await asyncio.gather(media, getter, task, return_exceptions=True)
 
     return StreamingResponse(stream(), media_type="application/x-ndjson")
-
-
-@router.post("/", response_model=ChatResponse)
-async def process_message(
-    request: ChatRequest,
-    chain: RagChain = Depends(get_rag_chain),
-    db: AsyncSession = Depends(get_db),
-    user: User = Depends(get_user),
-):
-    take_slot(user.id)
-    try:
-        session = await chats.get_or_create_session(db, user.id)
-        window = await chats.get_history_window(db, session.id)
-        hint = await build_context_hint(db, session.id, window)
-
-        member, scopes = await access.caller(db, chain.mongo, user)
-        drives = await access.drive_facts(db, user.id, member, settings.GOOGLE_DRIVES)
-        started = time.monotonic()
-        reply = await chain.generate_reply(
-            request.message,
-            window.messages,
-            member,
-            scopes,
-            drives=drive_context(drives),
-        )
-        seconds = time.monotonic() - started
-
-        run = LAST_RUN.get() or {}
-        await chats.add_message(db, session.id, "user", request.message)
-        await chats.add_message(
-            db, session.id, "assistant", reply, build_record(run, seconds, window)
-        )
-        shown = await tag_sources(db, reply, drives)
-        return ChatResponse(
-            reply=build_tools_block(run)
-            + shown
-            + hint
-            + build_footer(run, seconds, window)
-        )
-    finally:
-        free_slot(user.id)

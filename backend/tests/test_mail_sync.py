@@ -105,6 +105,14 @@ def test_sync_stores_group_letters_with_threads(monkeypatch):
     monkeypatch.setattr(mail_sync.mail_rows, "threads_of", threads_of)
     monkeypatch.setattr(mail_sync.mail_rows, "upsert_messages", upsert_messages)
     monkeypatch.setattr(mail_sync, "index_letters", index_letters)
+    parse = mail_sync.parse_message
+
+    def parse_or_fail(message):
+        if b"bad@x" in message:
+            raise LookupError("unknown encoding")
+        return parse(message)
+
+    monkeypatch.setattr(mail_sync, "parse_message", parse_or_fail)
     gmail = FakeGmail(
         {
             "g2": (
@@ -113,21 +121,22 @@ def test_sync_stores_group_letters_with_threads(monkeypatch):
             ),
             "g1": (raw("a@x"), "ff"),
             "g3": (raw("spam@x", head=""), "bb"),
+            "g4": (raw("bad@x"), "cc"),
         }
     )
     stats = asyncio.run(mail_sync.sync(gmail, None, datetime.now(UTC)))
 
     assert stats == {
-        "listed": 3,
+        "listed": 4,
         "stored": 2,
         "garbled": 0,
-        "broken": 0,
+        "broken": 1,
         "foreign": 1,
         "indexed": 1,
     }
     since = datetime(2026, 12, 4, 12, tzinfo=UTC)
     assert gmail.queries == [mail_sync.query(since)]
-    assert index_calls == [since - mail_sync.OVERLAP]
+    assert index_calls == [since - mail_sync.INDEX_BACK]
     assert [(r["message_id"], r["thread_id"]) for r in stored] == [
         ("a@x", "255"),
         ("b@x", "17712"),

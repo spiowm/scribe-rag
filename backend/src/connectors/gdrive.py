@@ -138,7 +138,9 @@ class GDriveConnector:
                 params={"supportsAllDrives": "true", "fields": fields},
             )
         except httpx.HTTPStatusError as exc:
-            if exc.response.status_code in (403, 404):
+            # 403 буває й лімітом частоти: вважати ціль зниклою означало б
+            # видалити документ.
+            if exc.response.status_code in (403, 404) and not _retryable(exc.response):
                 return None
             raise
         meta = response.json()
@@ -153,9 +155,8 @@ class GDriveConnector:
 
         Від ярлика лишаються лише назва й місце: дата зміни, розмір і, головне,
         `driveId` — від цілі. Інакше файл з `Boards`, на який стоїть ярлик на
-        відкритішому диску, отримав би мітку доступу того диска (знайшло рев'ю
-        08.11: ярлики на бюджети `Boards` лежать на `Leisure events`), а зміни
-        цілі синк не бачив би, бо дата ярлика не міняється.
+        відкритішому диску, отримав би мітку доступу того диска, а зміни цілі
+        синк не бачив би, бо дата ярлика не міняється.
         Недосяжна ціль (видалена, без доступу) пропускається.
         """
         sem = asyncio.Semaphore(10)
@@ -203,7 +204,7 @@ class GDriveConnector:
     ) -> list[dict]:
         """Файли вказаних типів на диску — плоскими запитами, без обходу тек.
 
-        Обхід вглиб коштує запит на кожну теку (на 20 дисках їх ~5 800), а тут
+        Обхід вглиб коштує запит на кожну теку, а їх тисячі; тут
         три запити на диск: файли потрібних типів, теки (з них локально
         будується шлях від кореня диска) і ярлики.
 
@@ -304,7 +305,7 @@ class GDriveConnector:
         """
         files: list[dict] = []
         shortcut_files: list[tuple[dict, str]] = []
-        # тягнемо за собою шлях папок: три SAAR.pdf розрізняються лише ним
+        # Разом із текою йде її шлях: три SAAR.pdf розрізняються лише ним.
         level = await self._shortcut_folders(roots, paused_drives)
         seen: set[str] = {fid for fid, _ in level}
 
@@ -324,13 +325,10 @@ class GDriveConnector:
                     name = item.get("name", "")
                     child_path = f"{prefix}/{name}" if prefix else name
 
-                    #  1. Якщо це папка — йдемо в неї глибше
                     if mine == self.FOLDER:
                         if item_id and item_id not in seen:
                             seen.add(item_id)
                             next_level.append((item_id, child_path))
-
-                    # 2. Якщо це ярлик (shortcut)
                     elif mine == self.SHORTCUT:
                         details = item.get("shortcutDetails") or {}
                         target_id = details.get("targetId")
@@ -347,8 +345,6 @@ class GDriveConnector:
                                 folder_shortcuts.append(folder)
                         else:
                             shortcut_files.append((item, prefix))
-
-                    # 3. Звичайний файл — зберігаємо
                     else:
                         files.append({**item, "path": prefix})
 
@@ -384,8 +380,7 @@ class GDriveConnector:
 
         Docs API має бути увімкнений у проєкті сервісного акаунта; область
         drive.readonly його покриває. Пропозиції правок прийняті, як в
-        експорті Drive: без них губився запропонований текст (на 138 документах
-        з вкладками — рядки інструкцій і реплік сценарію), і документ з
+        експорті Drive: без них губився б запропонований текст, і документ з
         вкладками читався б інакше, ніж без них.
         """
         params = {

@@ -4,7 +4,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from google import genai
-from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 
 from src.api.dependencies import internal_only
 from src.api.routers import (
@@ -23,6 +22,7 @@ from src.connectors.gmail import GmailConnector
 from src.connectors.mongo import MongoConnector
 from src.connectors.notion import NotionConnector
 from src.db import engine
+from src.embedding import embedding_model
 from src.generation import agent_mcp, agy_cleanup, models_check
 from src.generation.chain import RagChain
 from src.ingestion import autosync, mail_sync
@@ -54,29 +54,21 @@ async def lifespan(app: FastAPI):
 
     app.state.notion = NotionConnector(settings.NOTION_TOKEN)
 
-    embedding_model = GoogleGenAIEmbedding(
-        model_name=settings.GEMINI_EMBEDDING_MODEL,
-        api_key=settings.GEMINI_API_KEY,
-        num_workers=2,
-        embed_batch_size=10,
-        retries=6,
-        retry_min_seconds=2,
-        retry_max_seconds=60,
-    )
-    app.state.embedding_model = embedding_model
+    embedding = embedding_model()
+    app.state.embedding_model = embedding
     app.state.stickers = await load_sticker_index()
 
     app.state.qdrant = QdrantRepository(
         url=settings.QDRANT_URL,
         collection_name=settings.QDRANT_COLLECTION_NAME,
-        embedding_model=embedding_model,
+        embedding_model=embedding,
     )
     await app.state.qdrant.ensure_collection()
     # Колекцію `mail` створює імпорт архіву (`ingestion/mail.py`), не старт.
     app.state.mail = MailRepository(
         client=app.state.qdrant.qdrant_client,
         collection=settings.QDRANT_MAIL_COLLECTION,
-        embedding_model=embedding_model,
+        embedding_model=embedding,
     )
 
     app.state.gemini = genai.Client(api_key=settings.GEMINI_API_KEY)
@@ -84,7 +76,7 @@ async def lifespan(app: FastAPI):
     app.state.memes = MemeRepository(
         client=app.state.qdrant.qdrant_client,
         collection=settings.QDRANT_MEMES_COLLECTION,
-        embedding_model=embedding_model,
+        embedding_model=embedding,
         stickers=app.state.stickers,
         picker=MediaPicker(
             app.state.gemini,

@@ -15,6 +15,7 @@ REPORT = {
     "letters": [
         {"subject": "[Call] <Хелпери>", "url": "https://x/1", "mentioned": True}
     ],
+    "more_letters": 3,
     "mentions": [
         {"title": "Мінетси", "url": "https://x/2", "text": "Тарас <веде> збори"}
     ],
@@ -35,6 +36,7 @@ def test_render_escapes_text_and_counts_the_rest():
     text = digest.render(REPORT)
     assert "14.12–21.12" in text
     assert '<a href="https://x/1">[Call] &lt;Хелпери&gt;</a> — <b>там є ти</b>' in text
+    assert "• і ще 3\n" in text
     assert "Тарас &lt;веде&gt; збори" in text
     assert 'CTF: <a href="https://x/3">Бюджет</a> і ще 3' in text
     assert "на інших дисках: ще 2" in text

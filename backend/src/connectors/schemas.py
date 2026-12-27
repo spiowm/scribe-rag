@@ -8,10 +8,3 @@ class NotionPage(BaseModel):
     last_edited: str
     path: str = ""
     content: str | None = None
-
-
-# class Member(BaseModel):
-#     id: str
-#     first_name: str
-#     last_name: str
-#     phone_number: str

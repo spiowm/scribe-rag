@@ -19,26 +19,10 @@ from typing import Literal
 import xlrd
 from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.worksheet.worksheet import Worksheet
 
-from src.ingestion.sheet_colors import colored_lines
+from src.ingestion.sheet_colors import DAY_NAMES, MAX_ROWS, colored_lines
 
-MAX_ROWS = 400  # аркуш довший за це — форма на сотні відповідей, хвіст позначається
-DAYS = {
-    "ПН",
-    "ВТ",
-    "СР",
-    "ЧТ",
-    "ПТ",
-    "СБ",
-    "НД",
-    "MON",
-    "TUE",
-    "WED",
-    "THU",
-    "FRI",
-    "SAT",
-    "SUN",
-}
 HEAD = "## Аркуш"
 # Менша таблиця йде у вектор цілою: опис її не скоротив би.
 SMALL = 1500
@@ -89,20 +73,21 @@ def read_sheet(values: Iterable[Sequence]) -> dict | None:
         rows.pop()
     if not rows:
         return None
+    # Без шапки (список в одну колонку, «Їжа | 500») кожен рядок — запис без міток
     h = _header_row(rows)
-    if h is None:
-        return None
+    head = [] if h is None else rows[h]
+    first = 0 if h is None else h + 1
     width = max(len(r) for r in rows)
     labels, last = [], ""
     for i in range(width):
-        cell = rows[h][i] if i < len(rows[h]) else ""
+        cell = head[i] if i < len(head) else ""
         last = cell or last
         labels.append(last)
 
-    body = [r for r in rows[h + 1 :] if any(r)]
-    total -= sum(1 for r in rows[: h + 1] if any(r))
+    body = [r for r in rows[first:] if any(r)]
+    total -= sum(1 for r in rows[:first] if any(r))
     dense_left = sum(1 for r in body if r and r[0]) / max(len(body), 1)
-    shape = "записи" if dense_left >= 0.6 else "сітка"
+    shape = "записи" if h is None or dense_left >= 0.6 else "сітка"
 
     lines: list[str] = []
     if shape == "записи":
@@ -120,7 +105,7 @@ def read_sheet(values: Iterable[Sequence]) -> dict | None:
         buckets: dict[str, list[str]] = {}
         for r in body:
             for i, v in enumerate(r):
-                if not v or v.upper() in DAYS or _number(v):
+                if not v or v.upper() in DAY_NAMES or _number(v):
                     continue
                 col = labels[i] if i < len(labels) and labels[i] else "(без мітки)"
                 if v not in buckets.setdefault(col, []):
@@ -158,6 +143,22 @@ def _book_text(
     return "\n\n".join(blocks)
 
 
+def _values(ws: Worksheet) -> Iterable[Sequence]:
+    """Рядки аркуша до останньої клітинки зі значенням.
+
+    `ws.max_row` рахує й відформатовані порожні: одна така клітинка в останньому
+    рядку змушувала б openpyxl створити мільйони об'єктів.
+    """
+    filled = [place for place, cell in ws._cells.items() if cell.value is not None]
+    if not filled:
+        return ()
+    return ws.iter_rows(
+        max_row=max(row for row, _ in filled),
+        max_col=max(column for _, column in filled),
+        values_only=True,
+    )
+
+
 def sheet_text(blob: bytes) -> tuple[str, int]:
     """Усі аркуші книги текстом. Сторінок нуль — OCR тут не застосовний.
 
@@ -167,8 +168,7 @@ def sheet_text(blob: bytes) -> tuple[str, int]:
     wb = load_workbook(io.BytesIO(blob), data_only=True)
     try:
         text = _book_text(
-            (ws.title, ws.iter_rows(values_only=True), colored_lines(ws))
-            for ws in wb.worksheets
+            (ws.title, _values(ws), colored_lines(ws)) for ws in wb.worksheets
         )
     finally:
         wb.close()

@@ -11,8 +11,6 @@ from src.text import (
     optional_apostrophe_regex,
 )
 
-STATES = ("Active", "Inactive")
-STATUSES = ("Observer", "Baby", "Full", "Alumni")
 POSITION_WORD = re.compile(r"\w+")
 
 
@@ -22,7 +20,7 @@ def _prefix_pattern(token: str) -> dict:
 
 
 def _name_part(doc: dict, field: str) -> str:
-    """Імʼя чи прізвище для порівняння: у довіднику трапляється «Мінчак »."""
+    """Імʼя чи прізвище для порівняння: у довіднику трапляється «Прикладяк »."""
     return drop_apostrophes(doc.get(field) or "").strip().lower()
 
 
@@ -123,9 +121,6 @@ class MongoConnector:
         # Журнал інфобук-бота: хто з яким ніком ним користувався
         self._infobook_log = self._client[db_name]["search_logs"]
 
-    async def ping(self) -> int:
-        return await self._members.count_documents({})
-
     async def find_member_by_phone(self, phone: str) -> dict | None:
         return await self._members.find_one({"phone_number": phone})
 
@@ -175,16 +170,14 @@ class MongoConnector:
             },
         ).to_list(None)
 
-    async def search_members(self, name: str, limit: int = 5) -> list[dict]:
-        """Шукає членів за фрагментом імені або за ніком Telegram.
-        Повертає до limit найкращих збігів"""
-
+    async def search_members(self, name: str) -> list[dict]:
+        """Члени за фрагментом імені або за ніком Telegram, найкращі збіги перші."""
         if nick := telegram_nick(name):
             # імена в довіднику майже всі кирилицею, тож латинське слово — це нік
             exact = {"$regex": f"^{re.escape(nick)}$", "$options": "i"}
             found = await self._members.find(
                 {"telegram_username": exact}, {"_id": 0}
-            ).to_list(limit)
+            ).to_list(None)
             if found:
                 return found
 
@@ -201,16 +194,16 @@ class MongoConnector:
 
         docs = [d async for d in self._members.find({"$or": conditions}, {"_id": 0})]
         docs.sort(key=lambda d: _match_score(d, tokens), reverse=True)
-        return docs[:limit]
+        return docs
 
     async def find_by_position(self, position: str, limit: int = 40) -> dict:
         """Шукає людей за посадою й вертає ті рядки посад, що збіглися.
 
         Посади пишуть руками, тому в базі чотири види апострофа, а рік
-        зліплений з назвою («MO MW Autumn’26»). Тому порівнюємо не фразу,
+        зліплений з назвою («MO MW Autumn’26»). Тому порівнюється не фраза,
         а слова: всі слова запиту мають стояти в одному рядку посади.
 
-        `board` шукаємо теж — там `VP4HR`, а в посадах те саме
+        `board` враховується теж — там `VP4HR`, а в посадах те саме
         записано як «Vice president for Human Resources»: обидві форми
         зводить до скорочення `vp_short`.
         """
@@ -237,8 +230,8 @@ class MongoConnector:
         if not wanted:
             return {"count": 0, "people": []}
 
-        # Монго звузить вибірку за найдовшим словом (усі збіги його містять),
-        # а точний відбір по всіх словах зробимо вже на кількох документах.
+        # Mongo звужує вибірку за найдовшим словом (усі збіги його містять), а
+        # точний відбір по всіх словах іде вже на кількох документах.
         # Скорочення `vp4it` в рядку може стояти повною назвою — тоді шаблон.
         top = max(wanted, key=len)
         pattern = VP_PATTERNS.get(top[3:].upper()) if top.startswith("vp4") else None
@@ -310,16 +303,15 @@ class MongoConnector:
         state: str | None = None,
         family: str | None = None,
         mentor: str | None = None,
-        board: bool | None = None,
-        joined_from: str | None = None,
-        joined_to: str | None = None,
+        joined_from: datetime | None = None,
+        joined_before: datetime | None = None,
         group_by: str | None = None,
         limit: int = 40,
     ) -> dict:
         """Рахує й перелічує членів за фільтрами.
 
-        Завжди вертає count, а імена — лише коли їх мало: 400+ бейбіків
-        у відповідь моделі не потрібні, вони лише зʼїдять контекст.
+        Завжди вертає count, а імена — лише коли їх не більше за `limit`: сотні
+        карток лише з'їли б контекст.
         """
         query: dict = {}
         if status:
@@ -342,18 +334,18 @@ class MongoConnector:
                     _name_part(c, "last_name"),
                     _name_part(c, "first_name"),
                 )
-                for c in await self.search_members(mentor, limit=5)
+                for c in (await self.search_members(mentor))[:5]
             ]
-            # Точне прізвище важливіше за префікс: інакше «Лев» тягне «Левчишин».
+            # Точне прізвище важливіше за префікс: інакше коротке прізвище
+            # тягне всі, що з нього починаються.
             exact = [r for r in rows if r[1] in tokens]
             rows = exact or [r for r in rows if any(r[1].startswith(t) for t in tokens)]
             if len(rows) > 1:
-                # «Микола Лев» проти «Софія Лев» — доуточнюємо іменем
+                # однофамільців розрізняє ім'я
                 by_first = [r for r in rows if any(r[2].startswith(t) for t in tokens)]
                 if by_first:
                     rows = by_first
 
-            # distinct віддасть лише ті імена, що справді стоять у mentor_name
             actual = sorted(
                 await self._members.distinct(
                     "mentor_name", {"mentor_name": {"$in": [r[0] for r in rows]}}
@@ -366,28 +358,20 @@ class MongoConnector:
                 return {"ambiguous_mentor": actual}
             mentor_resolved = actual[0]
             query["mentor_name"] = mentor_resolved
-        if board is True:
-            query["board"] = {"$nin": ["", None]}
-        elif board is False:
-            query["board"] = {"$in": ["", None]}
-        if joined_from or joined_to:
-            span: dict = {}
-            if joined_from:
-                span["$gte"] = datetime.fromisoformat(joined_from)
-            if joined_to:
-                span["$lte"] = datetime.fromisoformat(joined_to)
+        span = {"$gte": joined_from, "$lt": joined_before}
+        if span := {op: moment for op, moment in span.items() if moment}:
             query["member_since"] = span
 
         count = await self._members.count_documents(query)
         result: dict = {"count": count}
         if mentor_resolved:
             result["mentor_resolved"] = mentor_resolved
+        if family and not count:
+            known = await self._members.distinct("family")
+            result["families"] = [name for name in known if name]
 
         if group_by:
-            # «хвиля набору» — це точна дата вступу: 739 людей на 87 дат
-            field = {"wave": "member_since", "mentor": "mentor_name"}.get(
-                group_by, group_by
-            )
+            field = "mentor_name" if group_by == "mentor" else group_by
             groups = [
                 g
                 async for g in await self._members.aggregate(
@@ -401,12 +385,7 @@ class MongoConnector:
             ]
 
             result["groups"] = [
-                {
-                    "value": g["_id"].date().isoformat()
-                    if isinstance(g["_id"], datetime)
-                    else g["_id"],
-                    "count": g["n"],
-                }
+                {"value": g["_id"], "count": g["n"]}
                 for g in groups
                 if g["_id"] not in (None, "")
             ]
@@ -441,7 +420,7 @@ class MongoConnector:
         return await self._members.find({}, fields).to_list(None)
 
     async def emails(self) -> set[str]:
-        """Усі пошти довідника, нормалізовані так само, як у доступах."""
+        """Усі пошти довідника малими літерами, без зайвих пробілів."""
         docs = await self._members.find({}, {"email": 1}).to_list(None)
         return {
             d["email"].strip().lower()

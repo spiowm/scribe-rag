@@ -50,12 +50,12 @@ flowchart LR
 
 The Telegram bot streams answers from the backend, which runs the answer model and executes its tool calls. MCP clients bring their own model and call the same tools through the OAuth-protected MCP service.
 
-During sync, the backend extracts content from Notion and Google Drive, stores the text in PostgreSQL, splits it into chunks, embeds them with Gemini and indexes them in Qdrant. The archive of the members' mailing list is imported once from a Google Takeout: every message goes to PostgreSQL, and the first message of each thread is embedded into a separate collection. [Mailing-list archive](docs/deployment.md#mailing-list-archive) PostgreSQL also keeps Telegram chat history, linked user accounts and MCP OAuth data. MongoDB holds the read-only member directory.
+During sync, the backend extracts content from Notion and Google Drive, stores the text in PostgreSQL, splits it into chunks, embeds them with Gemini and indexes them in Qdrant. The archive of the members' mailing list comes from a Google Takeout, and new messages are then fetched from a subscribed mailbox: every message goes to PostgreSQL, and the first message of each thread is embedded into a separate collection. [Mailing-list archive](docs/deployment.md#mailing-list-archive) PostgreSQL also keeps Telegram chat history, linked user accounts and MCP OAuth data. MongoDB holds the read-only member directory.
 
-Search in Telegram and MCP uses the drives available to the member. The Telegram command `/drives` shows their drive access, and `/help` lists the bot's commands. The bot answers only in private chats and ignores groups and channels, so replies and MCP sign-in codes stay with the member who asked. Disable group joining for the bot in BotFather with `/setjoingroups`.
+Search in Telegram and MCP uses the drives available to the member. The Telegram command `/drives` shows their drive access, and `/help` lists the bot's commands. The bot answers messages only in private chats and ignores groups and channels, so MCP sign-in codes stay with the member who asked. In any other chat, a member can ask a question inline by typing the bot's username. [BotFather settings](docs/deployment.md#telegram-bot)
 
-- **Rare names.** A single query embedding drives semantic search and extra queries filtered to individual rare names within the member’s allowed sources. Each filter gives matching chunks their own candidate pool before the backend deduplicates and ranks them. [Search implementation](backend/src/vectorstore/qdrant.py#L86-L144)
-- **Index updates.** A sync copies unchanged points into a new collection and embeds changed chunks. The live search alias switches after the replacement collection is populated and passes a size check. [Reindexing](backend/src/vectorstore/qdrant.py#L260-L280) · [Alias switch](backend/src/vectorstore/qdrant.py#L323-L333)
+- **Rare names.** A single query embedding drives semantic search and extra queries filtered to individual rare names within the member’s allowed sources. Each filter gives matching chunks their own candidate pool before the backend deduplicates and ranks them. [Search implementation](backend/src/vectorstore/qdrant.py)
+- **Index updates.** A sync copies unchanged points into a new collection and embeds changed chunks. The live search alias switches after the replacement collection is populated and passes a size check. [Reindexing](backend/src/vectorstore/qdrant.py)
 
 The stack uses FastAPI, aiogram, LlamaIndex, Qdrant, PostgreSQL and MongoDB. The assistant began as an n8n workflow before its retrieval and indexing moved into Python. [Original n8n project](https://github.com/spiowm/n8n-infrastructure)
 
@@ -83,7 +83,7 @@ Search is checked separately from answers. Each regression question has a known 
 | Same questions for a member with 18 drives (35k chunks) | recall@25 53/57, hit@5 53/57, MRR 0.837 |
 | 183 known documents across 7 work drives | recall@25 167/183 with all drives, 172/183 with only their own drive |
 
-The answer model was chosen on 8 cases with fixed search results, graded by hand: `gemini-4-hydrogen-low` answered 7 of 8 without remarks with a median of 13.6 s per answer. That is about as fast as Flash Low (5 of 8, 13.0 s) and more careful with weak evidence.
+Answer models change often, so `AGY_MODEL` is picked by running the same questions through the full pipeline and reading the answers. In December 2026, on 12 questions, medium-effort models took a median of 22–28 s per answer and low-effort ones 14–15 s, but the low-effort ones failed a question that requires counting members by position.
 
 The sets are small and were written by the author, and some questions reuse words from the documents, so absolute ranks are somewhat optimistic. The numbers are most useful for comparing changes against each other.
 
@@ -105,12 +105,13 @@ Fill in the following values in `.env`. The template provides a local `MCP_PUBLI
 
 | Service | Required values |
 | --- | --- |
-| Telegram | `BOT_TOKEN` |
+| Telegram | `BOT_TOKEN`; optionally `ADMIN_TELEGRAM_ID` (your Telegram ID, opens `/admin` and receives failure alerts) |
 | Internal API | `INTERNAL_API_TOKEN` (shared by the backend and bot) |
 | PostgreSQL | `POSTGRES_PASSWORD` |
 | Notion | `NOTION_TOKEN` |
-| Google Drive | `GOOGLE_DRIVE_CREDENTIALS_JSON` (base64-encoded service-account JSON; its project needs the Drive and Docs APIs enabled) |
+| Google Drive | `GOOGLE_DRIVE_CREDENTIALS_JSON` (base64-encoded service-account JSON; its project needs the Drive, Docs and Sheets APIs enabled) |
 | Gemini | `GEMINI_API_KEY` |
+| Answers through agy | `AGY_MODEL` (`agy models` lists them), or `LLM_PROVIDER=gemini` to answer with the Gemini API |
 | Member directory | `MONGO_URI` |
 | Cloudflare R2 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` |
 
@@ -120,7 +121,7 @@ If you are using your own knowledge base or directory, supply its IDs and names 
 docker compose up -d --build
 ```
 
-Compose applies database migrations through the backend service. The internal API is at `http://localhost:8000` and the local MCP endpoint is at `http://localhost:8077/mcp`. For a custom bot, set its MCP URL and username as described in [Deployment](docs/deployment.md#source-configuration). Members can then use `/mcp_login` in Telegram to connect their account.
+Compose applies database migrations through the backend service. The internal API is at `http://localhost:8000` and the local MCP endpoint is at `http://localhost:8077/mcp`. For a custom bot, set its username as described in [Deployment](docs/deployment.md#source-configuration). Members can then use `/mcp_login` in Telegram to connect their account.
 
 The default Telegram answer provider is Antigravity CLI (`agy`). Sign in using the [container keyring procedure](docs/deployment.md#sign-in-to-agy). Gemini API fallback is disabled by default. Document embeddings, query embeddings and Drive OCR use the Gemini API independently of the answer provider.
 

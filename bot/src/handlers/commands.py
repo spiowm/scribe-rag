@@ -10,7 +10,7 @@ from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 from src.api_client import ApiClient
 from src.config import settings
 from src.handlers.card import PENDING, PREFIX, ask_about_card
-from src.handlers.onboarding import help_text, starter_kb
+from src.handlers.onboarding import OWNER, help_text, starter_kb
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -45,10 +45,11 @@ kb = ReplyKeyboardMarkup(
 @router.message(Command("mcp_login"))
 async def cmd_mcp_login(message: types.Message, api_client: ApiClient):
     assert message.from_user
-    code = await api_client.login_code(message.from_user.id)
-    if code is None:
+    login = await api_client.login_code(message.from_user.id)
+    if login is None:
         await message.reply(
-            "Спершу підтверди, що ти член BEST Lviv: поділись номером телефону.",
+            "Спершу підтверди, що ти член BEST Lviv: поділись номером телефону. "
+            "Після цього повтори /mcp_login.",
             reply_markup=kb,
         )
         return
@@ -63,11 +64,11 @@ async def cmd_mcp_login(message: types.Message, api_client: ApiClient):
         f"URL: <code>{settings.MCP_URL}</code>\n"
         "\n"
         f"<b>2.</b> На сторінці входу встав цей код:\n"
-        f"<code>{code}</code>\n"
+        f"<code>{login['code']}</code>\n"
         "\n"
         '<b>3.</b> У Gemini / ChatGPT починай з <code>@BEST Lviv</code>\n'
         "\n"
-        "<i>Код діє 5 хв і спрацює один раз.</i>",
+        f"<i>Код діє {login['expires_in'] // 60} хв і спрацює один раз.</i>",
         parse_mode="HTML",
         disable_web_page_preview=True,
     )
@@ -108,14 +109,14 @@ async def cmd_start(message: types.Message, api_client: ApiClient, bot: Bot):
             message.from_user.id, message.from_user.username or ""
         )
     except httpx.HTTPError:
-        user = None  # бекенд недоступний: показуємо кнопку, прив'язка сама скаже, що не так
+        user = None  # прив'язка за кнопкою сама скаже, що не так
     if user is not None:
         hello = f"З поверненням, {html.escape(user.first_name)}!"
         if user.is_new:
             # Хибно впізнати можна, якщо нік у довіднику вже належить іншому.
             hello = (
                 f"Привіт, {html.escape(user.first_name)}! Знаю тебе з інфобуку, "
-                "тож доступ уже відкрито. Якщо це не ти, напиши @spiowm."
+                f"тож доступ уже відкрито. Якщо це не ти, напиши {OWNER}."
             )
         await message.reply(
             f"{hello}\n\n"

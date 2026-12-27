@@ -11,10 +11,11 @@ from fastapi.testclient import TestClient
 from src.api.dependencies import get_db, internal_only
 from src.api.routers import admin, stickers
 from src.config import settings
+from src.embedding import VECTOR_SIZE
 from src.vectorstore import media_picker
 from src.vectorstore.memes import MemeRepository
 from src.vectorstore.sticker_ranking import StickerRanking
-from src.vectorstore.stickers import DIMENSIONS, StickerIndex, load_sticker_index
+from src.vectorstore.stickers import StickerIndex, load_sticker_index
 
 MODEL = "gemini-embedding-2"
 
@@ -40,7 +41,7 @@ def catalog(tmp_path):
     rows[7]["face_people"] = ["Тестецький Остап"]
     rows[8]["topics"] = ["сігма"]
     rows[9]["situations"] = ["слухаю", "розказуй"]
-    vectors = np.eye(len(rows), DIMENSIONS, dtype=np.float32)
+    vectors = np.eye(len(rows), VECTOR_SIZE, dtype=np.float32)
     path = tmp_path / "test.npz"
     np.savez(
         path,
@@ -61,6 +62,39 @@ def test_snapshot_rejects_other_bot_or_model(catalog):
         StickerIndex.load(path, "other-model", "demo_bot")
 
 
+def test_late_keyboard_layout_guess_does_not_lose_found_stickers(catalog, monkeypatch):
+    index = StickerIndex.load(catalog[0], MODEL, "demo_bot")
+    monkeypatch.setattr("src.vectorstore.stickers.QUERY_TIMEOUT", 0.2)
+    calls = []
+
+    async def embed(text):
+        calls.append(text)
+        if len(calls) > 1:
+            await asyncio.sleep(5)
+        return np.eye(1, VECTOR_SIZE)[0].tolist()
+
+    items, _ = asyncio.run(index.search("ghbdsn", 0, embed))
+    assert len(calls) == 2 and items
+
+
+def test_overview_reports_a_catalog_that_did_not_load(monkeypatch):
+    state = SimpleNamespace(stickers=None)
+    request = SimpleNamespace(app=SimpleNamespace(state=state))
+    monkeypatch.setattr(settings, "STICKERS_INDEX_R2_KEY", "key")
+    monkeypatch.setattr(admin.mail_sync, "get_state", AsyncMock(return_value={}))
+    monkeypatch.setattr(admin.mail_sync, "problems", lambda *_: {})
+    monkeypatch.setattr(admin.users, "stale_nicks", AsyncMock(return_value=[]))
+    monkeypatch.setattr(admin.stats, "overview", AsyncMock(return_value={}))
+    monkeypatch.setattr(admin.agy_quota, "read_quota", AsyncMock(return_value=None))
+
+    def problems():
+        return asyncio.run(admin.read_stats(request, None, None, None))["problems"]  # pyright: ignore[reportArgumentType]
+
+    assert "Стікери" in problems()
+    state.stickers = object()
+    assert "Стікери" not in problems()
+
+
 def test_auto_sticker_weighs_similarity_names_and_tags():
     rng = np.random.default_rng(7)
     rows = [
@@ -70,12 +104,12 @@ def test_auto_sticker_weighs_similarity_names_and_tags():
     rows[0]["face_people"] = ["Тестецький Остап"]
     rows[1]["topics"] = ["BEST CTF"]
     rows[2]["topics"] = rows[3]["topics"] = ["сігма"]
-    vectors = rng.normal(size=(len(rows), DIMENSIONS)).astype(np.float32)
+    vectors = rng.normal(size=(len(rows), VECTOR_SIZE)).astype(np.float32)
     vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
     index = StickerIndex(rows, vectors, 1)
 
     def near(**weights):
-        query = rng.normal(size=DIMENSIONS)
+        query = rng.normal(size=VECTOR_SIZE)
         query /= np.linalg.norm(query)
         for idx, weight in weights.items():
             query += weight * vectors[int(idx.removeprefix("s"))]

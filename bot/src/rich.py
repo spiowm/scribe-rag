@@ -9,7 +9,16 @@ Markdown сам по собі зламатись не може: будь-яки�
 """
 
 import html
+import logging
 import re
+from collections.abc import Awaitable, Callable
+
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import InlineKeyboardMarkup, InputRichMessage
+
+from src.retry import send_with_retry
+
+logger = logging.getLogger(__name__)
 
 # Теги, які лишаються розміткою: строкові з документації rich-повідомлень і
 # згортний блок, яким користуються бекенд і модель. Решта показується текстом.
@@ -173,6 +182,28 @@ def plain(reply: str) -> str:
             part = TAG.sub(_unwrap, part)
         parts.append(part)
     return html.escape("".join(parts))
+
+
+async def send(
+    method: Callable[..., Awaitable[object]],
+    text: str,
+    reply_markup: InlineKeyboardMarkup | None = None,
+) -> None:
+    """Надсилає чи редагує (`reply_rich`, `edit_text`) markdown. Якщо Телеграм
+    його не прийняв, іде той самий текст без розмітки: зміст важливіший."""
+
+    async def attempt(content: InputRichMessage) -> None:
+        await send_with_retry(
+            lambda: method(rich_message=content, reply_markup=reply_markup)
+        )
+
+    try:
+        await attempt(InputRichMessage(markdown=prepare(text)))
+    except TelegramBadRequest as exc:
+        if "message is not modified" in str(exc):
+            return
+        logger.warning("markdown не розібрався, текст іде голим", exc_info=True)
+        await attempt(InputRichMessage(html=plain(text)))
 
 
 def _unwrap(m: re.Match) -> str:

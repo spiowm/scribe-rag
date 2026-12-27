@@ -13,6 +13,7 @@ import numpy as np
 
 from src.config import settings
 from src.connectors.r2 import presigned_get
+from src.embedding import VECTOR_SIZE
 from src.vectorstore.sticker_ranking import (
     SYNONYM_GROUPS,
     StickerRanking,
@@ -22,7 +23,6 @@ from src.vectorstore.sticker_ranking import (
 )
 
 logger = logging.getLogger(__name__)
-DIMENSIONS = 3072
 PAGE_SIZE = 30
 QUERY_TIMEOUT = 2.5
 # Ваги автодобору підібрано логістичною регресією на 371 реальному запиті
@@ -63,7 +63,7 @@ NAME_ENDING = re.compile(r"(ий|ій|ая|а|я|о|е|й|ь)$")
 
 def query_vector(values: list[float]) -> np.ndarray:
     vector = np.asarray(values, dtype=np.float32)
-    if vector.shape != (DIMENSIONS,) or not np.isfinite(vector).all():
+    if vector.shape != (VECTOR_SIZE,) or not np.isfinite(vector).all():
         raise ValueError("Некоректний вектор запиту")
     length = np.linalg.norm(vector)
     if not length or not np.isfinite(length):
@@ -80,7 +80,7 @@ class StickerIndex:
             dtype=np.intp,
         )
         # Основа кожного слова імені → люди → їхні стікери. Основа ловить
-        # будь-яку форму: «панчуків», «Панчука». Однофамільці тут не шкода:
+        # будь-яку форму: «тестчуків», «Тестчука». Однофамільці тут не шкода:
         # модель просто не обере зайвого.
         self._people: dict[str, dict[str, list[int]]] = {}
         for idx in self._strict:
@@ -121,7 +121,7 @@ class StickerIndex:
             bot_username = archive["bot_username"].item()
             records = json.loads(archive["records"].item())
             vectors = archive["vectors"].astype(np.float32, copy=False)
-        if model != expected_model or model != "gemini-embedding-2":
+        if model != expected_model:
             raise ValueError("Модель векторів стікерів не збігається з налаштуванням")
         if not isinstance(bot_id, int) or bot_id <= 0:
             raise ValueError("Каталог має некоректний ID Telegram-бота")
@@ -130,7 +130,7 @@ class StickerIndex:
         if not isinstance(records, list) or not records:
             raise ValueError("Каталог стікерів порожній або не має списку записів")
         if (
-            vectors.shape != (len(records), DIMENSIONS)
+            vectors.shape != (len(records), VECTOR_SIZE)
             or not np.isfinite(vectors).all()
         ):
             raise ValueError("Вектори стікерів не відповідають каталогу")
@@ -150,7 +150,12 @@ class StickerIndex:
                 raise ValueError("Некоректний або повторений запис стікера")
             ids.add(row["file_unique_id"])
         result = cls(records, vectors, bot_id)
-        logger.info("Завантажено %d стікерів для @%s", len(records), bot_username)
+        logger.info(
+            "Завантажено %d стікерів для @%s, загальних реакцій: %d",
+            len(records),
+            bot_username,
+            len(result._generic),
+        )
         return result
 
     async def search(
@@ -164,14 +169,19 @@ class StickerIndex:
                 vector = query_vector(await embed(text))
                 return await asyncio.to_thread(ranking.rank, text, vector)
 
-            async with asyncio.timeout(QUERY_TIMEOUT):
-                matches, lex_count = await rank(query)
-                if not lex_count and len(query) >= 2:
-                    swapped = swap_keyboard_layout(query)
-                    if swapped != query:
-                        alternate, alternate_count = await rank(swapped)
-                        if alternate_count:
-                            matches = alternate
+            matches = None
+            try:
+                async with asyncio.timeout(QUERY_TIMEOUT):
+                    matches, lex_count = await rank(query)
+                    if not lex_count and len(query) >= 2:
+                        swapped = swap_keyboard_layout(query)
+                        if swapped != query:
+                            alternate, alternate_count = await rank(swapped)
+                            if alternate_count:
+                                matches = alternate
+            except TimeoutError:
+                if matches is None:  # не встигла лише друга розкладка — не біда
+                    raise
             order = [i for _, i in matches]
         else:
             order = ranking.default_order
@@ -315,6 +325,9 @@ async def load_sticker_index() -> StickerIndex | None:
             settings.GEMINI_EMBEDDING_MODEL,
             settings.TELEGRAM_BOT_USERNAME,
         )
+    except ValueError as exc:
+        logger.warning("Каталог стікерів відхилено: %s", exc)
+        return None
     except Exception as exc:
         # У HTTP-помилці може міститися підписаний URL.
         logger.warning(

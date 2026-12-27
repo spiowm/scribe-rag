@@ -1,6 +1,6 @@
 """/access: права дисків і експорти груп таблицями rich-повідомлення."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from src.handlers.access import render
 from src.rich import prepare
@@ -13,11 +13,12 @@ FAIR = "demo-fixture-jobfair@googlegroups.com"
 
 
 def ago(days: int) -> str:
-    return (datetime.now() - timedelta(days=days)).isoformat()
+    # Колонка в базі без зони, значення в UTC.
+    return (datetime.now(UTC) - timedelta(days=days)).replace(tzinfo=None).isoformat()
 
 
 def drive(name: str, *principals: str) -> dict:
-    return {"id": name, "name": f"BEST Lviv - {name}", "principals": list(principals)}
+    return {"id": name, "name": name, "principals": list(principals)}
 
 
 DATA = {
@@ -59,6 +60,10 @@ def test_drives_table_skips_shared_groups():
         ["EJF", "⚠️ demo-fixture-jobfair, ⏳ fixture-ejf", "1"],
         ["RM", "лише спільні", "—"],
     ]
+
+
+def test_refresh_time_is_in_kyiv():
+    assert "08.11.2026 12:15" in render(DATA)
 
 
 def test_every_row_has_header_width():

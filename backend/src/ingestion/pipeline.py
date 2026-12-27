@@ -7,40 +7,44 @@
 
 - повна переіндексація (`full`) — це крок 2 з нуля: OCR удруге не платиться;
 - файл без тексту лежить у `documents` порожнім, тож не переобробляється
-  щосинку, як було, коли стан брався лише з Qdrant;
+  щосинку;
 - стан не залежить від тому Qdrant.
 """
 
 import asyncio
 import logging
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+import httpx
 from google import genai
 from llama_index.core.schema import TextNode
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import settings
 from src.connectors.gdrive import GDriveConnector
-from src.connectors.notion import NotionConnector
+from src.connectors.notion import NotionConnector, page_title
 from src.ingestion import notion_db, privacy
 from src.ingestion.chunker import Chunker
 from src.ingestion.extractors import gemini_text
 from src.ingestion.readers import READERS, needs_ocr, readable
 from src.ingestion.schemas import GENERAL, ChunkMetadata
 from src.ingestion.sheets import HEAD, table_summary
+from src.models.document import Document
 from src.repository import documents
+from src.repository.access import drive_label
 from src.vectorstore.qdrant import QdrantRepository
 
 logger = logging.getLogger(__name__)
 
 # Колекція одна, а reindex копіює з поточної все, крім застарілого, і перемикає
-# аліас. Два синки разом копіювали б з однієї старої, і зміни одного зникли б
-# (G1). Воркер один, тож досить блокування в памʼяті процесу.
+# аліас. Два синки разом копіювали б з однієї старої, і зміни одного зникли б.
+# Воркер один, тож досить блокування в памʼяті процесу.
 SYNC_LOCK = asyncio.Lock()
 
-# Запит до Gemini без межі може не повернутись ніколи: на EBEC синк простояв
-# так 12+ хв на одному PDF. Після межі файл лишається з текстом читача.
+# Запит до Gemini без межі може не повернутись ніколи. Після неї файл лишається
+# з текстом читача.
 OCR_TIMEOUT = 300
 
 
@@ -59,8 +63,21 @@ class Extracted:
 def nfc(text: str) -> str:
     """Частина назв на дисках — у формі NFD: «й» = «и» + окремий знак (U+0306).
     Така назва не збігається з тим самим словом, набраним звичайно, ні в пошуку за
-    точним словом, ні в порівнянні рядків. NFC зводить усе до однієї форми."""
-    return unicodedata.normalize("NFC", text)
+    точним словом, ні в порівнянні рядків. NFC зводить усе до однієї форми.
+
+    Символ `\\0` і половинки сурогатних пар, які віддають читачі, Postgres не
+    приймає: один такий файл зупиняв би весь синк."""
+    pairs = text.replace("\0", "").encode("utf-16", "surrogatepass")
+    return unicodedata.normalize("NFC", pairs.decode("utf-16", "replace"))
+
+
+def _temporary(exc: Exception) -> bool:
+    """Збій Gemini, який мине сам: ліміт, перевантаження чи обрив мережі.
+
+    500 і 504 сюди не входять: вони бувають через сам файл, і він не
+    потрапив би в індекс ніколи."""
+    code = getattr(exc, "code", None)
+    return isinstance(exc, httpx.TransportError) or code in (429, 503)
 
 
 def _stale(known: dict[str, str], fresh: dict[str, str]) -> set[str]:
@@ -74,7 +91,7 @@ async def notion_tables(notion: NotionConnector) -> tuple[list[dict], int]:
     Помилка будь-якої бази валить синк, інакше її частини виглядали б
     зниклими й видалились би.
     """
-    titles = {pid: notion_db.page_title(p) for pid, p in notion.raw_pages.items()}
+    titles = {pid: page_title(p) for pid, p in notion.raw_pages.items()}
     docs: list[dict] = []
     masked = 0
     for database_id, split_by in settings.NOTION_DATABASES:
@@ -82,7 +99,7 @@ async def notion_tables(notion: NotionConnector) -> tuple[list[dict], int]:
             database, rows, path = await notion.fetch_database(database_id)
         except Exception as e:
             raise RuntimeError(f"Notion не віддав базу {database_id}: {e}") from e
-        titles.update({r["id"]: notion_db.page_title(r) for r in rows})
+        titles.update({r["id"]: page_title(r) for r in rows})
         got, hits = notion_db.database_documents(database, rows, titles, split_by, path)
         docs += got
         masked += hits
@@ -134,15 +151,31 @@ async def extract_notion(
     out.rows += tables
     await documents.upsert_documents(db, out.rows)
     alive = set(fresh) | {t["source_id"] for t in tables}
-    out.removed = await documents.delete_documents(db, set(known) - alive)
+    gone = set()
+    for sid in set(known) - alive:
+        # Пошук Notion не обіцяє повного переліку, тож сторінку, якої в ньому
+        # немає, треба перепитати. Частини баз (`db:`) прочитано повністю.
+        unseen = not sid.startswith("db:") and sid not in notion.raw_pages
+        if unseen and await notion.exists(sid):
+            logger.warning("Notion не показав у переліку наявну сторінку %s", sid)
+            continue
+        gone.add(sid)
+    out.removed = await documents.delete_documents(db, gone)
     return out
+
+
+def _first_by_id(files: list[dict]) -> list[dict]:
+    first: dict[str, dict] = {}
+    for f in files:
+        first.setdefault(f["id"], f)
+    return list(first.values())
 
 
 async def gdrive_targets(gdrive: GDriveConnector) -> list[dict]:
     """Файли всіх джерел Drive з `scope`: загальний диск і диски з конфігу.
 
     Шлях файлів робочого диска починається з назви диска (`BTW/2023 …/MO`):
-    без неї однакові теки різних дисків (`2024/HR`) було б не розрізнити (F11).
+    без неї однакові теки різних дисків (`2024/HR`) було б не розрізнити.
     Шлях загального — від кореня диска, без назви (`Documents/2. Minutes/…`).
     Помилка лістингу будь-якого диска валить увесь синк: інакше його файли
     виглядали б зниклими й видалились би з індексу.
@@ -183,16 +216,18 @@ async def gdrive_targets(gdrive: GDriveConnector) -> list[dict]:
         ),
     )
     by_id: dict[str, dict] = {}
+    # Файл може прийти кілька разів: сам і через ярлики. Його місце — там, де він
+    # лежить, а `list_drive` віддає файли диска перед ярликами.
     for drive_id, files in zip(active, drives):
-        short = names[drive_id].removeprefix("BEST Lviv - ")
-        for f in files:
+        short = drive_label(names[drive_id])
+        for f in _first_by_id(files):
             scope = scope_for(f, drive_id)
-            if scope is None:
+            if scope is None or (f["id"] in by_id and f.get("driveId") != drive_id):
                 continue
             path = f"{short}/{f['path']}" if f["path"] else short
             by_id[f["id"]] = {**f, "path": path, "scope": scope}
     # загальне перекриває: файл, видимий усім, не має ховатись за диском
-    for f in general:
+    for f in _first_by_id(general):
         scope = scope_for(f, GENERAL)
         if scope is None:
             if f.get("driveId") not in paused:
@@ -245,6 +280,8 @@ async def extract_gdrive(
                         OCR_TIMEOUT,
                     )
                 except Exception as e:  # noqa: BLE001 — лишається текст читача
+                    if _temporary(e):
+                        raise  # інакше файл записався б без тексту назавжди
                     out.ocr_failed += 1
                     logger.warning("gemini не дав текст для %s: %s", f["name"], e)
         text, hits = privacy.mask(nfc(text))
@@ -273,18 +310,24 @@ async def extract_gdrive(
     # Малі файли першими: у них більшість тексту, а важкі — здебільшого дизайн.
     to_process.sort(key=lambda f: int(f.get("size", 0)))
     batch: list[dict] = []
-    for next_done in asyncio.as_completed([guarded(f) for f in to_process]):
-        f, res = await next_done
-        if isinstance(res, BaseException):
-            out.failed += 1
-            logger.warning("не вдалось обробити %s: %s", f["name"], res)
-            continue
-        out.rows.append(res)
-        batch.append(res)
-        if len(batch) >= 20:
-            await documents.upsert_documents(db, batch)
-            batch = []
-    await documents.upsert_documents(db, batch)
+    tasks = [asyncio.create_task(guarded(f)) for f in to_process]
+    try:
+        for next_done in asyncio.as_completed(tasks):
+            f, res = await next_done
+            if isinstance(res, BaseException):
+                out.failed += 1
+                logger.warning("не вдалось обробити %s: %s", f["name"], res)
+                continue
+            out.rows.append(res)
+            batch.append(res)
+            if len(batch) >= 20:
+                await documents.upsert_documents(db, batch)
+                batch = []
+        await documents.upsert_documents(db, batch)
+    finally:
+        # Після збою запису решта файлів далі качалась би й платила за OCR.
+        for task in tasks:
+            task.cancel()
 
     # Файл міг переїхати між загальним і диском: мітка переписується для всіх,
     # а не лише для незмінених. Інакше файл, що переїхав на закритий диск і
@@ -310,14 +353,8 @@ async def extract_gdrive(
     return out
 
 
-# Файл Drive з коротшим текстом — логотип, бейдж, наліпка чи постер: OCR дає
-# «RED», «HATOR», «Every Matrix», «Local Event on Education». На 8 дисках
-# (10.11) таких 323 із 6 818, і нижче 40 символів усе — графіка; перший змістовний
-# документ — список задач на 37 символів, далі вже нотатки й посилання.
-# Таблиці поріг не зачіпає: заголовок `## Аркуш «…» · рядків: … · колонки: …`
-# з першим рядком уже довший, найкоротша на дисках — 67 символів. Сторінки
-# Notion пишуть люди, і коротка там буває змістовною
-# («3rd board» — 27 символів про президента), тож поріг лише для Drive.
+# Файл Drive з коротшим текстом — логотип, бейдж чи постер після OCR. Таблиці
+# завжди довші, а коротка сторінка Notion буває змістовною, тож поріг лише для Drive.
 MIN_DRIVE_CHARS = 40
 
 
@@ -355,9 +392,28 @@ async def index(
     if not stale:
         return 0
 
+    # Доступ міняється одразу й на живому індексі: ембединг нижче може не
+    # вдатись, а файл, що переїхав на закритий диск, лишався б видимим усім.
+    moved = {
+        sid: wanted[sid][1]
+        for sid in stale & set(wanted) & set(indexed)
+        if indexed[sid][1] != wanted[sid][1]
+    }
+    if moved:
+        await qdrant.set_scopes(moved)
+
+    docs = await documents.load(db, stale & set(wanted))
+    # У потоці: на тисячах документів нарізка зупинила б відповіді на десятки секунд
+    nodes = await asyncio.to_thread(_chunk, docs)
+    if not nodes and not stale & set(indexed):
+        return 0  # документи без жодного фрагмента: в індексі нічого міняти
+    return await qdrant.reindex(fresh_nodes=nodes, stale_ids=stale)
+
+
+def _chunk(docs: Sequence[Document]) -> list[TextNode]:
     chunker = Chunker()
     nodes: list[TextNode] = []
-    for doc in await documents.load(db, stale & set(wanted)):
+    for doc in docs:
         metadata = ChunkMetadata(
             source=doc.source,
             source_id=doc.source_id,
@@ -380,4 +436,4 @@ async def index(
             nodes.extend(chunker.chunk_table(summary or doc.text, metadata))
             continue
         nodes.extend(chunker.chunk(doc.summary or doc.text, metadata))
-    return await qdrant.reindex(fresh_nodes=nodes, stale_ids=stale)
+    return nodes

@@ -5,7 +5,6 @@ from urllib.parse import urlparse
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, HTMLResponse
-from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 from mcp.server.auth.provider import ProviderTokenVerifier
 from mcp.server.auth.settings import (
     AuthSettings,
@@ -17,6 +16,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from src.config import settings
 from src.connectors.mongo import MongoConnector
 from src.db import engine
+from src.embedding import embedding_model
 from src.public import login
 from src.public.mcp_server import mcp
 from src.public.oauth import provider
@@ -54,19 +54,16 @@ mcp_app = mcp.streamable_http_app(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    embedding_model = GoogleGenAIEmbedding(
-        model_name=settings.GEMINI_EMBEDDING_MODEL,
-        api_key=settings.GEMINI_API_KEY,
-    )
+    embedding = embedding_model()
     app.state.qdrant = QdrantRepository(
         url=settings.QDRANT_URL,
         collection_name=settings.QDRANT_COLLECTION_NAME,
-        embedding_model=embedding_model,
+        embedding_model=embedding,
     )
     app.state.mail = MailRepository(
         client=app.state.qdrant.qdrant_client,
         collection=settings.QDRANT_MAIL_COLLECTION,
-        embedding_model=embedding_model,
+        embedding_model=embedding,
     )
     app.state.mongo = MongoConnector(
         settings.MONGO_URI,

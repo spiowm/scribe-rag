@@ -7,8 +7,6 @@ import httpx
 from src.config import settings
 
 from src.schemas import (
-    ChatRequest,
-    ChatResponse,
     LinkRequest,
     StickerSearchResponse,
     UserResponse,
@@ -29,7 +27,6 @@ async def _add_nick(request: httpx.Request) -> None:
 
 class ApiClient:
     def __init__(self, base_url: str, timeout: float = 180.0):
-        # AsyncClient тримає пул з'єднань, створюється один раз
         self._client = httpx.AsyncClient(
             base_url=base_url,
             timeout=httpx.Timeout(10.0, read=timeout),
@@ -132,11 +129,18 @@ class ApiClient:
         response.raise_for_status()
         return response.json()
 
-    async def toggle_drive(self, telegram_id: int, drive_id: str) -> dict | None:
-        """Те саме, що `drives`, після перемикання. None — доступу до диска
-        немає (або номер не підтверджено)."""
+    async def set_drive(
+        self, telegram_id: int, drive_id: str, enabled: bool
+    ) -> dict | None:
+        """Те саме, що `drives`, після зміни. None — доступу до диска немає
+        (або номер не підтверджено)."""
         response = await self._client.post(
-            "/drives/toggle", json={"telegram_id": telegram_id, "drive_id": drive_id}
+            "/drives/set",
+            json={
+                "telegram_id": telegram_id,
+                "drive_id": drive_id,
+                "enabled": enabled,
+            },
         )
         if response.status_code == 403:
             return None
@@ -215,16 +219,6 @@ class ApiClient:
                 if line.strip():
                     yield json.loads(line)
 
-    async def chat(self, message: str, telegram_id: int) -> str | None:
-        request = ChatRequest(telegram_id=telegram_id, message=message)
-        response = await self._client.post("/chat/", json=request.model_dump())
-        if response.status_code == 403:
-            return None
-        response.raise_for_status()
-        data = ChatResponse.model_validate(response.json())
-
-        return data.reply
-
     async def search_stickers(
         self,
         telegram_id: int,
@@ -266,15 +260,16 @@ class ApiClient:
         if response.status_code != 403:
             response.raise_for_status()
 
-    async def login_code(self, telegram_id: int) -> str | None:
-        """Код входу для MCP. None — людина ще не підтвердила номер."""
+    async def login_code(self, telegram_id: int) -> dict | None:
+        """Код входу для MCP: `code` і `expires_in` у секундах. None — людина ще
+        не підтвердила номер."""
         response = await self._client.post(
             "/auth/login-code", json={"telegram_id": telegram_id}
         )
         if response.status_code == 403:
             return None
         response.raise_for_status()
-        return response.json()["code"]
+        return response.json()
 
     async def close(self) -> None:
         await self._client.aclose()

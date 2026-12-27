@@ -106,8 +106,11 @@ async def thread(db: AsyncSession, thread_id: str) -> list[MailMessage]:
 
 
 async def newest_date(db: AsyncSession) -> datetime | None:
-    """Дата найновішого листа в архіві."""
-    return await db.scalar(select(func.max(MailMessage.date)))
+    """Дата найновішого листа в архіві. Дату ставить відправник: лист із
+    майбутнього спинив би синк, який шукає все після неї."""
+    return await db.scalar(
+        select(func.max(MailMessage.date)).where(MailMessage.date <= func.now())
+    )
 
 
 async def threads_of(db: AsyncSession, message_ids: set[str]) -> dict[str, str]:

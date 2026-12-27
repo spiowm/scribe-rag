@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.dependencies import get_admin, get_db, get_gdrive_connector, get_mongo
 from src.api.schemas import AutosyncRequest, GroupImportRequest
+from src.config import settings
 from src.connectors.gdrive import GDriveConnector
 from src.connectors.mongo import MongoConnector
 from src.generation import agy_quota, models_check
@@ -21,12 +22,19 @@ logger = logging.getLogger(__name__)
 
 @router.post("/stats")
 async def read_stats(
+    request: Request,
     admin: User = Depends(get_admin),
     db: AsyncSession = Depends(get_db),
     mongo: MongoConnector = Depends(get_mongo),
 ) -> dict:
     """Зведення для власника. Малює його бот — тут лише цифри."""
-    mail = mail_sync.problems(await mail_sync.get_state(db), datetime.now(UTC))
+    problems = {
+        **models_check.PROBLEMS,
+        **mail_sync.problems(await mail_sync.get_state(db), datetime.now(UTC)),
+    }
+    configured = settings.STICKERS_INDEX_PATH or settings.STICKERS_INDEX_R2_KEY
+    if configured and request.app.state.stickers is None:
+        problems["Стікери"] = "каталог не завантажився, причина в логах бекенда"
     try:
         stale_nicks = await users.stale_nicks(db, mongo)
     except PyMongoError:
@@ -35,7 +43,7 @@ async def read_stats(
         stale_nicks = []
     return {
         **await stats.overview(db),
-        "problems": {**models_check.PROBLEMS, **mail},
+        "problems": problems,
         "stale_nicks": stale_nicks,
         "agy_quota": await agy_quota.read_quota(),
     }

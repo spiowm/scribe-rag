@@ -20,6 +20,9 @@ from src.models.user import User
 # доступу не дає.
 MEMBER_STATUSES = {"owner", "manager", "member"}
 HEADER_PREFIX = "Members for group "
+# Назви того, що шукається завжди, — для /drives і підписів під джерелами.
+NOTION = "Notion"
+GENERAL_DRIVE = "загальний диск"
 # Позначка в записі довідника, яку ставить `caller`: адміну бота відкрито всі
 # диски з таблиці `drives`, хоч би які групи в нього були.
 BOT_ADMIN = "bot_admin"
@@ -227,7 +230,8 @@ async def overview(db: AsyncSession) -> dict:
     }
     return {
         "drives": [
-            {"id": d.id, "name": d.name, "principals": d.principals} for d in drives
+            {"id": d.id, "name": drive_label(d.name), "principals": d.principals}
+            for d in drives
         ],
         "refreshed_at": max((d.refreshed_at for d in drives), default=None),
         "groups": {
@@ -262,9 +266,8 @@ async def caller(
     """Запис довідника і що цьому користувачу можна шукати — для бота,
     `/drives` і MCP однаково.
 
-    Пошта для доступів — з довідника за підтвердженим телефоном, а не від
-    клієнта: бот знає людину лише за телефоном. Адміна бота позначено
-    `BOT_ADMIN`, якщо він є в довіднику.
+    Пошта для доступів — з довідника за номером, прив'язаним до акаунта, а не
+    від клієнта. Адміна бота позначено `BOT_ADMIN`, якщо він є в довіднику.
     """
     member = await mongo.find_member_by_phone(user.phone_number)
     admin = settings.ADMIN_TELEGRAM_ID
@@ -350,7 +353,7 @@ async def drive_view(
         )
     )
     found = {i: (name, principals) for i, name, principals in rows.tuples()}
-    locked = ["Notion", "загальний диск"]
+    locked = [NOTION, GENERAL_DRIVE]
     if general in found:
         locked[1] += " " + drive_label(found[general][0])
     if settings.GENERAL_FOREIGN_DRIVES:
@@ -374,11 +377,20 @@ async def drive_view(
     }
 
 
-async def toggle_drive(db: AsyncSession, user_id: int, drive_id: str) -> None:
-    """Вимикає диск, якщо ввімкнений, і навпаки. Доступ перевіряє той, хто кличе."""
-    row = await db.get(DriveOptOut, (user_id, drive_id))
-    if row is None:
-        db.add(DriveOptOut(user_id=user_id, drive_id=drive_id))
+async def set_drive(
+    db: AsyncSession, user_id: int, drive_id: str, enabled: bool
+) -> None:
+    """Вмикає чи вимикає диск у пошуку. Доступ перевіряє той, хто кличе."""
+    if enabled:
+        await db.execute(
+            delete(DriveOptOut).where(
+                DriveOptOut.user_id == user_id, DriveOptOut.drive_id == drive_id
+            )
+        )
     else:
-        await db.delete(row)
+        await db.execute(
+            insert(DriveOptOut)
+            .values(user_id=user_id, drive_id=drive_id)
+            .on_conflict_do_nothing()
+        )
     await db.commit()

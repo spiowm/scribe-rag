@@ -21,7 +21,7 @@ def test_ordinary_answer_is_untouched():
 
 
 def test_quoted_table_rows_become_text():
-    # 466: `<tr>`/`<td>` з Notion, процитовані без `<table>`.
+    # `<tr>`/`<td>` з Notion, процитовані без `<table>`.
     reply = "> *«Розподіл регіонів…  \n> <tr>  \n> <td>Region F</td>  \n> </tr>»*"
     assert prepare(reply) == (
         "> *«Розподіл регіонів…  \n> &lt;tr>  \n> &lt;td>Region F&lt;/td>  \n"
@@ -30,7 +30,7 @@ def test_quoted_table_rows_become_text():
 
 
 def test_details_glued_to_list_item_gets_blank_line():
-    # 474 і 552: `<details>` наступним рядком після пункту списку.
+    # `<details>` наступним рядком після пункту списку.
     reply = (
         "1. **За скільки днів до зборів?**\n"
         "<details><summary>Відповідь</summary>\nНе менше ніж за 3 дні.\n</details>"
@@ -64,7 +64,7 @@ def test_indented_details_stays_in_list_item():
 
 
 def test_tags_in_code_are_not_touched():
-    # 474: модель пояснює синтаксис і пише `<details>` у зворотних лапках.
+    # Модель пояснює синтаксис і пише `<details>` у зворотних лапках.
     reply = "Через `<details>` або\n\n```html\n<details><tr>\n```\n"
     assert prepare(reply) == reply
 

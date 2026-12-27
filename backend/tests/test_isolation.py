@@ -123,6 +123,26 @@ def test_drive_member_sees_both(repo):
     assert scopes_of(hits) == {GENERAL, DRIVE}
 
 
+def test_moved_file_is_hidden_even_when_embedding_fails(repo, monkeypatch):
+    """Доступ міняється на живій колекції, а збій ембедингу не лишає копії."""
+
+    class Broken(FakeEmbedding):
+        async def aget_text_embedding_batch(self, texts):
+            raise RuntimeError("квота")
+
+    async def check():
+        before = await repo.qdrant_client.get_collections()
+        await repo.set_scopes({f"{GENERAL}-{'відкритий текст'[:10]}": DRIVE})
+        monkeypatch.setattr(repo, "embedding_model", Broken())
+        with pytest.raises(RuntimeError, match="квота"):
+            await repo.reindex([node("новий", GENERAL)], set())
+        monkeypatch.undo()
+        assert await repo.qdrant_client.get_collections() == before
+        return await repo.search("BTW", [GENERAL])
+
+    assert asyncio.run(check()) == []
+
+
 def test_empty_scopes_refused(repo):
     with pytest.raises(ValueError):
         asyncio.run(repo.search("BTW", []))
@@ -204,8 +224,8 @@ def test_full_index_preserves_paused_point_ids_in_new_collection(repo, monkeypat
             assert new_points[key][0] == payload
             assert new_points[key][1] == pytest.approx(vector)
 
-        # Searching the post-swap collection with active scopes still hides
-        # the retained paused vectors.
+        # Після підміни колекції пошук за активними scope так само не бачить
+        # фрагментів диска на паузі.
         hits = await repo.search(SECRET, [GENERAL])
         assert hits and scopes_of(hits) == {GENERAL}
 

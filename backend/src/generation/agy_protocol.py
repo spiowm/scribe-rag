@@ -31,8 +31,7 @@ RULE_ANSWER = (
 def render_tools_doc(tools: list[types.Tool]) -> str:
     """Описує інструменти текстом: agy не приймає декларацій API, лише текст.
 
-    Беремо ті самі декларації, що йдуть у Gemini API, тож опис ніколи
-    не розійдеться з кодом.
+    Декларації ті самі, що йдуть у Gemini API, тож опис не розходиться з кодом.
     """
     blocks = []
     for tool in tools:
@@ -64,8 +63,7 @@ def render_tools_doc(tools: list[types.Tool]) -> str:
 def build_schema(tools: list[types.Tool]) -> dict:
     """JSON-схема відповіді моделі: або виклики інструментів, або текст.
 
-    Імена інструментів беремо з декларацій, тож модель не зможе назвати
-    інструмент, якого немає.
+    Імена інструментів — з декларацій, тож модель не назве неіснуючий.
     """
     names = [decl.name for tool in tools for decl in tool.function_declarations or []]
     return {
@@ -135,7 +133,7 @@ def _decode(result: dict) -> dict:
     data = result.get("structured_output")
     if isinstance(data, dict):
         return data
-    # Схема не спрацювала: шукаємо {…} у звичайному тексті відповіді.
+    # Схема не спрацювала: JSON може бути у звичайному тексті відповіді.
     text = (result.get("response") or "").strip()
     if "{" in text and "}" in text:
         try:
@@ -144,12 +142,12 @@ def _decode(result: dict) -> dict:
             data = None
         if isinstance(data, dict):
             return data
-    # Зовсім не JSON — вважаємо весь текст відповіддю людині.
+    # Зовсім не JSON — тоді весь текст і є відповіддю людині.
     return {"action": "answer", "answer": text}
 
 
 def _unwrap(answer: str) -> str:
-    """Модель інколи кладе весь JSON усередину answer — дістаємо справжній текст."""
+    """Справжній текст, коли модель поклала весь JSON усередину answer."""
     for _ in range(3):
         stripped = answer.strip()
         if not stripped.startswith("{"):
@@ -194,8 +192,8 @@ def parse_step(result: dict) -> Step:
         except json.JSONDecodeError:
             args = None
         if not isinstance(args, dict):
-            # Не виконуємо навмання з порожніми аргументами, а кажемо моделі,
-            # що не так, — наступним кроком вона виправиться сама.
+            # Замість виклику з порожніми аргументами модель отримує помилку й
+            # наступним кроком виправляється сама.
             step.errors.append((name, {"error": "args_json має бути JSON-обʼєктом"}))
             continue
         step.calls.append((name, args))

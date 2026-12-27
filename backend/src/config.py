@@ -2,6 +2,7 @@ import base64
 import json
 import os
 from pathlib import Path
+from urllib.parse import quote
 
 from pydantic import Field, computed_field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,7 +14,7 @@ class Settings(BaseSettings):
     # Телеграм-id власника: йому йдуть сповіщення про збої, і лише він має
     # доступ до /admin. Не задано — адмінки й сповіщень просто немає.
     ADMIN_TELEGRAM_ID: int | None = None
-    # Спільний секрет бота й бекенда (M3). Внутрішній API вірить telegram_id
+    # Спільний секрет бота й бекенда. Внутрішній API вірить telegram_id
     # з тіла запиту, тож без секрету будь-хто з доступом до порту видав би себе
     # за іншого й читав би чужі диски. Не задано — перевірки немає (локально).
     INTERNAL_API_TOKEN: str = ""
@@ -42,8 +43,6 @@ class Settings(BaseSettings):
     STICKERS_INDEX_PATH: str = ""
     STICKERS_INDEX_R2_KEY: str = ""
     # Модель, що обирає стікер чи мем з пулу кандидатів; порожньо — лише формула.
-    # 3.8 Flash з low: найкраща якість, медіана 2.5 с, але p95 11 с; швидша
-    # gemini-3.5-flash з minimal дає 1.2 с і трохи гірший вибір.
     STICKER_PICKER_MODEL: str = "gemini-3.8-flash"
     STICKER_PICKER_THINKING: str = "low"
     # Запасна стартує разом з основною: її вибір іде, коли основна не встигла.
@@ -61,8 +60,7 @@ class Settings(BaseSettings):
     NOTION_TOKEN: str = ""
     # Бази Notion, що індексуються табличними документами: id бази (з її
     # посилання) через кому, за потреби з relation-властивістю розбиття після
-    # двокрапки: `817b…:Події` — частина на кожну подію. Порожньо — бази не
-    # беруться, як і раніше.
+    # двокрапки: `817b…:Події` — частина на кожну подію.
     NOTION_DATABASE_IDS: str = ""
 
     GOOGLE_DRIVE_CREDENTIALS_JSON: str = ""
@@ -131,7 +129,8 @@ class Settings(BaseSettings):
     @computed_field
     @property
     def POSTGRES_URL(self) -> str:
-        return f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
+        password = quote(self.POSTGRES_PASSWORD, safe="")
+        return f"postgresql+asyncpg://{self.POSTGRES_USER}:{password}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
 
     @computed_field
     @property

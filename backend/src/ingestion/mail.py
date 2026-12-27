@@ -34,24 +34,22 @@ from email.utils import parseaddr, parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import BinaryIO
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 from llama_index.core.schema import MetadataMode, TextNode
 
 from src.config import settings
+from src.dates import KYIV, local_time
 from src.ingestion.chunker import TOKENIZER, Chunker
 
 logger = logging.getLogger(__name__)
 
-KYIV = ZoneInfo("Europe/Kyiv")
 
 # `source_id` треду у видачі пошуку й у `get_document`.
 SOURCE_PREFIX = "mail:"
 
 # Кирилиця, яку Google Groups зберіг уже зіпсованою: U+FFFD, прочитаний як
 # cp1251 чи latin-1, або сам U+FFFD замість більшості літер. Такий текст не
-# відновити. У тексті частка U+FFFD — до 0,04 у цілих листах і від 0,71 у
-# зіпсованих, у темі — до 0,19 і від 0,58 (усі листи архіву, 11.12.2026).
+# відновити. Частка U+FFFD у цілих листах архіву до 0,19, у зіпсованих від 0,58.
 GARBLED = ("пїЅ", "ï¿½")
 GARBLED_SHARE = 0.3
 
@@ -64,7 +62,7 @@ OUTLOOK_SPLIT = re.compile(
     re.I | re.M,
 )
 # Лінія підкреслень — розділювач Outlook лише тоді, коли за нею шапка листа.
-# В оголошеннях нею ділять блоки, і зріз по ній губив зміст (522 листи).
+# В оголошеннях нею ділять блоки, і зріз по ній губив би зміст.
 UNDERLINE = re.compile(r"^\s*_{20,}\s*$")
 # Футер групи до кінця листа, разом із рядком `--` над ним. Початок фрази —
 # у тому самому рядку: з `.` замість `[^\n]` короткий лист зникав цілим, бо
@@ -81,8 +79,7 @@ REPLY_SUBJECT = re.compile(
     _TAGS + r"(re|aw|odp|на|отв\w*|відп\w*)\s*(\[\d+\])?\s*:", re.I
 )
 # Шапка пересланого листа. Без `Fwd:` у темі вона теж означає пересилання,
-# якщо лист не відповідь: тему часто переписують (186 перших листів
-# губили пересланий текст і лишали «дивіться нижче»).
+# якщо лист не відповідь: тему часто переписують.
 FORWARDED = re.compile(
     r"^\s*-{2,}\s*(Forwarded message|Пересланное сообщение|Переслане повідомлення)"
     r"\s*-{2,}\s*$",
@@ -187,8 +184,7 @@ def strip_quotes(text: str, fwd: bool = False, reply: bool = True) -> str:
     """Власний текст листа: без цитат, атрибуції, підпису й футера групи.
 
     `>` без атрибуції перед ним у листі, що не відповідь, — не цитата, а
-    маркер списку чи вставлений без шапки текст: лишається без маркерів
-    (171 перший лист губив так програму чи умови)."""
+    маркер списку чи вставлений без шапки текст: лишається без маркерів."""
     text = text.replace("\r\n", "\n")
     if fwd:
         text = unwrap_forward(text)
@@ -223,7 +219,7 @@ def strip_quotes(text: str, fwd: bool = False, reply: bool = True) -> str:
             rest = [QUOTE_MARK.sub("", x) for x in lines[first_quote:]]
         lines = head + rest
     # Підпис — у кожній частині окремо: інакше підпис того, хто переслав,
-    # забирав і пересланий лист за ним (158 листів).
+    # забирав би й пересланий лист за ним.
     text = "\n".join(
         drop_signature(part)
         for part in re.split(r"\n(?=\[Переслано\]$)", "\n".join(lines), flags=re.M)
@@ -304,7 +300,7 @@ def drop_garbled(row: dict) -> bool:
     """Прибирає зіпсовані текст і тему. True — щось прибрано.
 
     Сам лист лишається: інакше першим у треді ставала б відповідь на нього, і
-    в індекс ішли б короткі «Re:» (124 таких у 2005–2009 роках).
+    в індекс ішли б короткі «Re:».
     """
     hit = False
     for key in ("text", "subject"):
@@ -342,10 +338,6 @@ def message_url(message_id: str) -> str:
         f"https://groups.google.com/d/msgid/{settings.MAIL_GROUP}/"
         f"{quote(message_id, safe='')}"
     )
-
-
-def local_time(moment: datetime) -> str:
-    return moment.astimezone(KYIV).strftime("%Y-%m-%d %H:%M")
 
 
 def author(name: str, address: str) -> str:
@@ -442,23 +434,14 @@ async def load(paths: Iterable[str]) -> dict:
 
 async def index(since: datetime | None, until: datetime | None, dry_run: bool) -> dict:
     """`index_letters` з власними клієнтами ембедингу й Qdrant, для CLI."""
-    from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
     from qdrant_client import AsyncQdrantClient
 
+    from src.embedding import embedding_model
     from src.vectorstore.mail import MailRepository
     from src.vectorstore.qdrant import QDRANT_TIMEOUT
 
-    embedding = GoogleGenAIEmbedding(
-        model_name=settings.GEMINI_EMBEDDING_MODEL,
-        api_key=settings.GEMINI_API_KEY,
-        num_workers=2,
-        embed_batch_size=10,
-        retries=6,
-        retry_min_seconds=2,
-        retry_max_seconds=60,
-    )
     client = AsyncQdrantClient(url=settings.QDRANT_URL, timeout=QDRANT_TIMEOUT)
-    repo = MailRepository(client, settings.QDRANT_MAIL_COLLECTION, embedding)
+    repo = MailRepository(client, settings.QDRANT_MAIL_COLLECTION, embedding_model())
     try:
         return await index_letters(repo, since, until, dry_run)
     finally:

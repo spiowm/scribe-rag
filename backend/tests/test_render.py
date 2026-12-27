@@ -1,7 +1,7 @@
 import json
 
 from src.generation.render import result_text
-from src.generation.tools import Limits
+from src.generation.tool_spec import Limits
 
 LIMITS = Limits()
 URL = "https://docs.google.com/document/d/abc/edit?usp=drivesdk&ouid=1"

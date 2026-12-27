@@ -1,18 +1,3 @@
-def embed_text(rec: dict) -> str:
-    parts = []
-    if rec["caption"]:
-        parts.append(f"Підпис: {rec['caption']}")
-    if rec["album_caption"]:
-        parts.append(f"Підпис групи: {rec['album_caption']}")
-    if rec["text_in_image"]:
-        parts.append(f"Текст на картинці: {rec['text_in_image']}")
-    parts.append(f"Про що жарт: {rec['joke']}")
-    if rec["people"]:
-        parts.append(f"Люди: {', '.join(rec['people'])}")
-    parts.append(f"Теми: {', '.join(rec['topics'])}")
-    return "\n".join(parts)
-
-
 import asyncio
 import logging
 import random
@@ -35,7 +20,7 @@ GATE = 3.0
 # Поруч із каталогом стікерів фото-мем іде лише як влучний: на 21 запиті без
 # стікера суддя дав 0 третині мемів із z 3.0–3.6 і жодному з z від 3.6.
 STICKER_MODE_GATE = 3.6
-# Скільки останніх мемів юзера пам'ятаємо, щоб не повторюватись одразу.
+# Скільки останніх мемів юзера пам'ятається, щоб не повторюватись одразу.
 RECENT = 20
 # Телеграм забирає файл одразу, тож підпису вистачає хвилин. Коли файл уже
 # в нього, протермінований URL старих повідомлень не ламає.
@@ -253,7 +238,7 @@ class MemeRepository:
             "id": str(chosen.id),
             "url": presigned_get(f"memes/{chosen.id}.jpg", expires=URL_TTL),
             # Підпис групи — для мемів з альбому: там текст належить першому
-            # повідомленню, а решта приходять порожні. Таких 48.
+            # повідомленню, а решта приходять порожні.
             "caption": payload.get("caption") or payload.get("album_caption") or "",
             "link": payload.get("link", ""),
         }

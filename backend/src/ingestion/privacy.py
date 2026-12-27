@@ -12,9 +12,10 @@ SECRET_FILE = re.compile(
     r"password|парол|info(?:rmation)?[ _-]?book|інфо[ _-]?бук", re.IGNORECASE
 )
 
-# Межі — не лише цифри, а й латинські літери: інакше цифровий відрізок
-# усередині hex-id сторінки може пройти Luhn і пошкодити посилання.
-CARD = re.compile(r"(?<![0-9A-Za-z])(?:\d[ -]?){12,18}\d(?![0-9A-Za-z])")
+# Межі — не лише цифри: цифровий відрізок hex-id сторінки чи числовий id у
+# посиланні може пройти Luhn, і маска зіпсувала б посилання. Між групами буває
+# й нерозривний пробіл.
+CARD = re.compile(r"(?<![0-9A-Za-z/=_])\d(?:[ \u00a0-]?\d){12,}(?![0-9A-Za-z])")
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}\b")
 
 
@@ -38,14 +39,35 @@ def _iban_valid(raw: str) -> bool:
 def _valid_prefix(raw: str, valid: Callable[[str], bool]) -> int:
     """Довжина найдовшого префікса за групами, що проходить перевірку; 0 — немає.
 
-    Шаблони жадібні й захоплюють сусіднє число чи слово («… 1111 50 грн»,
-    «UA… EUR»): сума тоді не сходиться, а коротший збіг re.sub уже не пробує.
+    Шаблон жадібний і захоплює сусіднє слово («UA… EUR»): сума тоді не сходиться,
+    а коротший збіг re.sub уже не пробує.
     """
     ends = [i for i in range(len(raw) - 1, 0, -1) if raw[i] in " -"]
     for end in [len(raw), *ends]:
         if valid(raw[:end]):
             return end
     return 0
+
+
+def _is_card(groups: list[str]) -> bool:
+    """Перші цифри й довжини груп відрізняють номер картки від ідентифікаторів,
+    двійкових чисел, років і сум із сусідніх клітинок."""
+    digits = "".join(groups)
+    sizes = [len(g) for g in groups]
+    return (
+        13 <= len(digits) <= 19
+        and (
+            digits[0] in "3456"
+            or "2200" <= digits[:4] <= "2720"
+            or digits.startswith("9804")
+        )
+        and (
+            len(sizes) == 1
+            or sizes == [4, 6, 5]
+            or (set(sizes[:-1]) == {4} and sizes[-1] <= 4)
+        )
+        and _luhn(digits)
+    )
 
 
 def is_secret_file(name: str) -> bool:
@@ -70,28 +92,20 @@ def mask(text: str) -> tuple[str, int]:
     def card(m: re.Match) -> str:
         nonlocal hits
         raw = m.group()
-
-        # Перша цифра та довжини груп допомагають відрізнити номер картки
-        # від ідентифікаторів, двійкових чисел і сум із сусідніх клітинок.
-        def valid(s: str) -> bool:
-            digits = re.sub(r"\D", "", s)
-            groups = [len(g) for g in re.split(r"[ -]", s)]
-            return (
-                13 <= len(digits) <= 19
-                and (digits[0] in "23456" or digits.startswith("9804"))
-                and (
-                    len(groups) == 1
-                    or groups == [4, 6, 5]
-                    or (set(groups[:-1]) == {4} and groups[-1] <= 4)
-                )
-                and _luhn(digits)
-            )
-
-        end = _valid_prefix(raw, valid)
-        if not end:
-            return raw
-        hits += 1
-        return "[номер картки]" + raw[end:]
+        # Поруч із карткою бувають телефон, дата чи сума: перебираються всі
+        # відрізки ряду, від довших; у картці щонайбільше п'ять груп.
+        spans = [g.span() for g in re.finditer(r"\d+", raw)]
+        out, done, first = "", 0, 0
+        while first < len(spans):
+            for last in range(min(len(spans), first + 5), first, -1):
+                if _is_card([raw[a:b] for a, b in spans[first:last]]):
+                    out += raw[done : spans[first][0]] + "[номер картки]"
+                    done, first = spans[last - 1][1], last
+                    hits += 1
+                    break
+            else:
+                first += 1
+        return out + raw[done:]
 
     # IBAN першим: у ньому самому є довгий ряд цифр, який міг би пройти Luhn
     text = IBAN.sub(iban, text)

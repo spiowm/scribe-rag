@@ -1,20 +1,16 @@
 """Адмінка доступів: права дисків і експорти Google-груп."""
 
 import html
-import logging
-from datetime import datetime
+from datetime import UTC, datetime
 
 from aiogram import Bot, F, Router, types
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
-from aiogram.types import InputRichMessage
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from src import rich
 from src.api_client import ApiClient
 from src.config import settings
-
-logger = logging.getLogger(__name__)
+from src.handlers.admin import KYIV, split_html
 
 router = Router()
 router.message.filter(F.from_user.id == settings.ADMIN_TELEGRAM_ID)
@@ -35,6 +31,11 @@ def _short(email: str) -> str:
     return email.removesuffix("@googlegroups.com")
 
 
+def _utc(iso: str) -> datetime:
+    """Час із бази: колонка без зони, а значення в UTC."""
+    return datetime.fromisoformat(iso).replace(tzinfo=UTC)
+
+
 def _status(group: str, groups: dict, by_status: dict) -> tuple[str, str]:
     """Позначка й стан експорту групи: (емодзі, опис)."""
     info = groups.get(group)
@@ -42,7 +43,7 @@ def _status(group: str, groups: dict, by_status: dict) -> tuple[str, str]:
         return "🪪", "статус " + ", ".join(by_status[group])
     if info is None:
         return "⚠️", "немає"
-    age = (datetime.now() - datetime.fromisoformat(info["imported_at"])).days
+    age = (datetime.now(UTC) - _utc(info["imported_at"])).days
     mark = "⏳" if age > STALE_DAYS else "✅"
     return mark, "сьогодні" if age < 1 else f"{age} дн."
 
@@ -80,13 +81,13 @@ def render(data: dict) -> str:
         people = sum(not is_group(p) for p in d["principals"])
         drive_rows.append(
             [
-                d["name"].removeprefix("BEST Lviv - "),
+                d["name"],
                 ", ".join(names) or "лише спільні",
                 str(people) if people else "—",
             ]
         )
 
-    refreshed = datetime.fromisoformat(data["refreshed_at"])
+    refreshed = _utc(data["refreshed_at"]).astimezone(KYIV)
     lines = [
         "🔐 **Доступи до дисків**",
         "",
@@ -117,22 +118,9 @@ def render(data: dict) -> str:
 
 
 async def show(message: types.Message, text: str, edit: bool = False) -> None:
-    """Rich-повідомлення з таблицями; якщо Телеграм markdown не прийняв —
-    той самий текст без розмітки, щоб власник побачив хоч щось."""
-    send = message.edit_text if edit else message.reply_rich
-    try:
-        await send(
-            rich_message=InputRichMessage(markdown=rich.prepare(text)),
-            reply_markup=keyboard(),
-        )
-    except TelegramBadRequest as exc:
-        if "message is not modified" in str(exc):
-            return  # «Оновити» двічі за хвилину: права ті самі
-        logger.warning("/access: markdown не розібрався", exc_info=True)
-        await send(
-            rich_message=InputRichMessage(html=rich.plain(text)),
-            reply_markup=keyboard(),
-        )
+    await rich.send(
+        message.edit_text if edit else message.reply_rich, text, keyboard()
+    )
 
 
 def keyboard() -> types.InlineKeyboardMarkup:
@@ -166,7 +154,7 @@ async def on_refresh(callback: types.CallbackQuery, api_client: ApiClient):
 
 def render_import(data: dict) -> str:
     skipped = ", ".join(f"{k}: {v}" for k, v in data["skipped"].items())
-    drives = ", ".join(d.removeprefix("BEST Lviv - ") for d in data["drives"])
+    drives = ", ".join(data["drives"])
     lines = [
         f"✅ <b>{html.escape(_short(data['group']))}</b>: {data['members']} учасників",
         f"Диски: {html.escape(drives)}",
@@ -212,7 +200,8 @@ async def on_export(message: types.Message, bot: Bot, api_client: ApiClient):
     )
     error = data.get("error")
     if error is None:
-        await message.reply(render_import(data), parse_mode="HTML")
+        for part in split_html(render_import(data)):
+            await message.reply(part, parse_mode="HTML")
     elif error.startswith("unknown_group"):
         name = error.partition(":")[2].strip() or "без назви"
         await message.reply(

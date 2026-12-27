@@ -1,7 +1,7 @@
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # dbus + gnome-keyring — Secret Service, з якого agy бере токен підписки;
-# libsecret-tools дає secret-tool для пересадки; util-linux — setpriv;
+# libsecret-tools — secret-tool для ручної перевірки сховища; util-linux — setpriv;
 # antiword — текст старих .doc (0.6 МБ замість ~420 МБ LibreOffice).
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -51,7 +51,7 @@ ENV HOME=/home/app \
 
 EXPOSE 8000
 
-# Стартуємо root-ом: ентрипойнт прибирає /.dockerenv і сам переходить на app.
+# Старт від root: entrypoint прибирає /.dockerenv і сам переходить на app.
 ENTRYPOINT ["/app/docker/entrypoint.sh"]
 # uvicorn в один процес: BUSY і AGY_SEMAPHORE живуть у памʼяті процесу.
 # --no-dev: `uv run` синхронізує середовище з типовими групами, тобто й з dev
