@@ -83,7 +83,7 @@ Search is checked separately from answers. Each regression question has a known 
 | Same questions for a member with 18 drives (35k chunks) | recall@25 53/57, hit@5 53/57, MRR 0.837 |
 | 183 known documents across 7 work drives | recall@25 167/183 with all drives, 172/183 with only their own drive |
 
-The answer model was chosen on 8 cases with fixed search results, graded by hand: `gemini-4-hydrogen-low` answered 7 of 8 without remarks with a median of 13.6 s per answer. That is about as fast as Flash Low (5 of 8, 13.0 s) and more careful with weak evidence.
+The answer model was last chosen on 12 questions, each run once through the full pipeline and read by hand. `gemini-helium-medium` took a median of 22.3 s per answer, against 27.6 s for `gemini-4-hydrogen-medium`, which it replaces. The low-effort variants needed 14–15 s but failed a question that requires counting members by position.
 
 The sets are small and were written by the author, and some questions reuse words from the documents, so absolute ranks are somewhat optimistic. The numbers are most useful for comparing changes against each other.
 
