@@ -218,7 +218,7 @@ async def build(
         }
         for scope, found in by_scope.items()
     ]
-    # Спершу диски, що збігаються з посадою: повний член бачить 19 дисків.
+    # Спершу диски, що збігаються з посадою: повний член бачить їх багато.
     drives.sort(key=lambda d: (not d["own"], -d["count"]))
     letters.sort(key=lambda x: not x["mentioned"])
     return {

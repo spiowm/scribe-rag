@@ -146,7 +146,7 @@ class RagChain:
             return {"error": f"невідомий інструмент: {fc.name}"}
 
         # Модель інколи повторює той самий виклик по колу. Результат уже є в
-        # розмові вище, тож замість ще 25 фрагментів — нагадування.
+        # розмові вище, тож замість тих самих фрагментів — нагадування.
         key = (fc.name, json.dumps(args, sort_keys=True, ensure_ascii=False))
         seen = run.setdefault("seen_calls", {})
         if key in seen:

@@ -238,7 +238,7 @@ class MemeRepository:
             "id": str(chosen.id),
             "url": presigned_get(f"memes/{chosen.id}.jpg", expires=URL_TTL),
             # Підпис групи — для мемів з альбому: там текст належить першому
-            # повідомленню, а решта приходять порожні. Таких 48.
+            # повідомленню, а решта приходять порожні.
             "caption": payload.get("caption") or payload.get("album_caption") or "",
             "link": payload.get("link", ""),
         }

@@ -13,7 +13,7 @@ class FakeEmbedding:
 
 
 def test_rare_term_threshold_does_not_depend_on_limit():
-    """MCP шукає з limit 8, бот з 25: назву однакової частоти беруть обидва."""
+    """Малий limit (MCP) і великий (бот) беруть ту саму назву."""
     repo = QdrantRepository(settings.QDRANT_URL, "unused", FakeEmbedding())  # pyright: ignore[reportArgumentType]
     repo.qdrant_client = SimpleNamespace(  # pyright: ignore[reportAttributeAccessIssue]
         query_points=AsyncMock(return_value=SimpleNamespace(points=[])),

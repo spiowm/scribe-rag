@@ -43,8 +43,6 @@ class Settings(BaseSettings):
     STICKERS_INDEX_PATH: str = ""
     STICKERS_INDEX_R2_KEY: str = ""
     # Модель, що обирає стікер чи мем з пулу кандидатів; порожньо — лише формула.
-    # 3.8 Flash з low: найкраща якість, медіана 2.5 с, але p95 11 с; швидша
-    # gemini-3.5-flash з minimal дає 1.2 с і трохи гірший вибір.
     STICKER_PICKER_MODEL: str = "gemini-3.8-flash"
     STICKER_PICKER_THINKING: str = "low"
     # Запасна стартує разом з основною: її вибір іде, коли основна не встигла.

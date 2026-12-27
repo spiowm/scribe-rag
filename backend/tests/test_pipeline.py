@@ -308,9 +308,9 @@ def test_file_moved_inside_drive_gets_new_path_without_rereading(
 
 
 def test_moved_failed_and_secret_files_through_both_steps(monkeypatch):
-    """Сценарій `review-2026-11-09/t_moved.py` на `documents` у памʼяті: файл
-    переїхав на диск D; переїхав і змінився, але не завантажився; став
-    «секретним». Обидва перші мають опинитись під D, третій — зникнути."""
+    """Сценарій на `documents` у памʼяті: файл переїхав на диск D; переїхав і
+    змінився, але не завантажився; став «секретним». Обидва перші мають
+    опинитись під D, третій — зникнути."""
     from src.models.document import Document
 
     old = "старий текст " * 20
