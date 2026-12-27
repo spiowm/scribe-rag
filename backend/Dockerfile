@@ -1,7 +1,7 @@
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # dbus + gnome-keyring — Secret Service, з якого agy бере токен підписки;
-# libsecret-tools дає secret-tool для пересадки; util-linux — setpriv;
+# libsecret-tools — secret-tool для ручної перевірки сховища; util-linux — setpriv;
 # antiword — текст старих .doc (0.6 МБ замість ~420 МБ LibreOffice).
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \

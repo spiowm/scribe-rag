@@ -20,8 +20,8 @@ fi
 eval "$(dbus-launch --sh-syntax)"
 export DBUS_SESSION_BUS_ADDRESS
 
-# Свіжий том порожній: chain.py пише туди схему, agy запускається з
-# AGY_WORKDIR як cwd. Без цих тек застосунок падає на старті.
+# Свіжий том порожній: тут сховище ключів, налаштування agy й тека, з якої
+# він запускається.
 mkdir -p "$HOME/.local/share/keyrings" "$AGY_HOME" "$AGY_WORKDIR"
 
 # Пароль gnome-keyring має бути однаковий між перезапусками, інакше токен agy
