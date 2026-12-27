@@ -113,13 +113,15 @@ def test_second_question_gets_a_reaction_and_no_alert():
     chat.alert.assert_not_awaited()
 
 
-def test_restart_asks_to_repeat():
+@pytest.mark.parametrize("trouble", [None, OFFLINE])
+def test_restart_asks_to_repeat(trouble):
     async def hanging(**_):
         await asyncio.Event().wait()
         yield
 
     async def run():
         message = question()
+        message.reply.side_effect = trouble
         task = asyncio.create_task(
             chat.handle_chat(
                 message, SimpleNamespace(chat_stream=hanging), bot=SimpleNamespace(id=1)

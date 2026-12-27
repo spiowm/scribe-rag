@@ -1,10 +1,12 @@
 import asyncio
+import contextlib
 import html
 import logging
 import time
 
 import httpx
 from aiogram import Bot, F, Router, types
+from aiogram.exceptions import TelegramAPIError
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputRichMessage
 from aiogram.utils.chat_action import ChatActionSender
 
@@ -126,7 +128,9 @@ async def ask(
             keyboard(message_id) if message_id else None,
         )
     except asyncio.CancelledError:
-        await target.reply("Бот перезапускається. Спитай ще раз за хвилину.")
+        # Збій Telegram тут не має підмінити собою скасування.
+        with contextlib.suppress(TelegramAPIError):
+            await target.reply("Бот перезапускається. Спитай ще раз за хвилину.")
         raise
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
