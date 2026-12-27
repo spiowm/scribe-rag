@@ -6,13 +6,22 @@
 import logging
 
 from aiogram import Router
-from aiogram.exceptions import TelegramAPIError
-from aiogram.types import ErrorEvent
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
+from aiogram.types import CallbackQuery, ErrorEvent, Message
 
 logger = logging.getLogger(__name__)
 router = Router()
 
 FAILED = "Вибач, зараз не можу відповісти. Спробуй трохи пізніше."
+
+
+async def answer_button(callback: CallbackQuery) -> None:
+    try:
+        await callback.answer(FAILED, show_alert=True)
+    except TelegramBadRequest:
+        # Хендлер уже відповів на кнопку, а другу відповідь Telegram не приймає.
+        if isinstance(callback.message, Message):
+            await callback.message.answer(FAILED)
 
 
 @router.errors()
@@ -22,7 +31,7 @@ async def on_error(event: ErrorEvent) -> None:
     update = event.update
     try:
         if update.callback_query:
-            await update.callback_query.answer(FAILED, show_alert=True)
+            await answer_button(update.callback_query)
         elif update.message:
             await update.message.answer(FAILED)
     except TelegramAPIError:

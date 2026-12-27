@@ -13,6 +13,7 @@ from aiogram.exceptions import (
     TelegramRetryAfter,
 )
 from aiogram.methods import SendMessage
+from aiogram.types import Message
 
 from src.handlers import chat, errors
 
@@ -145,3 +146,11 @@ def test_crashed_handler_still_answers(kind):
     event = SimpleNamespace(update=update, exception=httpx.ConnectError("немає"))
     asyncio.run(errors.on_error(event))
     assert target.answer.await_args.args[0] == errors.FAILED
+
+
+def test_crash_after_the_button_was_answered_goes_to_the_chat():
+    message = AsyncMock(spec=Message, answer=AsyncMock())
+    button = SimpleNamespace(answer=AsyncMock(side_effect=BAD_MARKUP), message=message)
+    update = SimpleNamespace(message=None, callback_query=button)
+    asyncio.run(errors.on_error(SimpleNamespace(update=update, exception=OFFLINE)))
+    message.answer.assert_awaited_once_with(errors.FAILED)
