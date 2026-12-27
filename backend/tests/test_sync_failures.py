@@ -41,7 +41,11 @@ class Reader:
         return mime
 
 
-def extract(monkeypatch, count=1, ocr=None, upsert=None):
+def extract(monkeypatch, **options):
+    return asyncio.run(extract_async(monkeypatch, **options))
+
+
+async def extract_async(monkeypatch, count=1, ocr=None, upsert=None):
     """Синк Drive з `count` нових файлів; повертає підсумок і записані рядки."""
     rows = []
 
@@ -58,7 +62,7 @@ def extract(monkeypatch, count=1, ocr=None, upsert=None):
     monkeypatch.setattr(pipeline, "needs_ocr", lambda *_: ocr is not None)
     monkeypatch.setattr(pipeline, "gemini_text", ocr)
     monkeypatch.setitem(pipeline.READERS, "m", Reader())
-    return asyncio.run(pipeline.extract_gdrive(None, None, None)), rows  # pyright: ignore[reportArgumentType]
+    return await pipeline.extract_gdrive(None, None, None), rows  # pyright: ignore[reportArgumentType]
 
 
 @pytest.mark.parametrize("error", [Overloaded(), httpx.ConnectError("обрив")])
@@ -87,8 +91,13 @@ def test_failed_write_stops_paying_for_the_rest(monkeypatch):
     async def broken(_db, _batch):
         raise RuntimeError("база лежить")
 
-    with pytest.raises(RuntimeError, match="база лежить"):
-        extract(monkeypatch, count=200, ocr=ocr, upsert=broken)
+    async def sync():
+        with pytest.raises(RuntimeError, match="база лежить"):
+            await extract_async(monkeypatch, count=200, ocr=ocr, upsert=broken)
+        # Сервер після збою працює далі, тож і незупинені задачі працювали б.
+        await asyncio.sleep(0.2)
+
+    asyncio.run(sync())
     assert calls < 40
 
 
@@ -155,6 +164,31 @@ def test_notion_page_exists():
     assert not check(side_effect=missing(404))
     with pytest.raises(APIResponseError):
         check(side_effect=missing(503))
+
+
+def test_notion_block_is_asked_again_after_a_failure_and_by_the_next_sync(monkeypatch):
+    page = {"type": "page_id", "page_id": "P1"}
+    moved = {"type": "page_id", "page_id": "P2"}
+    retrieve = AsyncMock(
+        side_effect=[ConnectionError(), {"parent": page}, {"parent": moved}]
+    )
+    notion = NotionConnector("token")
+    monkeypatch.setattr(
+        notion,
+        "notion",
+        SimpleNamespace(blocks=SimpleNamespace(retrieve=retrieve), search=None),
+    )
+    monkeypatch.setattr(
+        "src.connectors.notion.async_collect_paginated_api", AsyncMock(return_value=[])
+    )
+    block = {"type": "block_id", "block_id": "B"}
+
+    async def parents():
+        first = [await notion._parent_page_id(block) for _ in range(3)]
+        await notion.fetch_all_pages()
+        return [*first, await notion._parent_page_id(block)]
+
+    assert asyncio.run(parents()) == [None, "P1", "P1", "P2"]
 
 
 def test_notion_page_text_keeps_braces_that_are_content():

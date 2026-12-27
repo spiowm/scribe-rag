@@ -104,6 +104,16 @@ def run_bin(monkeypatch, tmp_path, output):
     return asyncio.run(models_check.check(FakeClient(known)))  # pyright: ignore[reportArgumentType]
 
 
+def test_agy_does_not_see_backend_secrets(monkeypatch, tmp_path):
+    monkeypatch.setenv("NOTION_TOKEN", "секрет")
+    fake = tmp_path / "agy"
+    fake.write_text("#!/bin/sh\nenv | sed 's/=/\t/'\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(settings, "AGY_BIN", str(fake))
+    names = asyncio.run(models_check.agy_models())
+    assert "HOME" in names and "NOTION_TOKEN" not in names
+
+
 def test_real_agy_output_parsed(monkeypatch, tmp_path):
     assert run_bin(monkeypatch, tmp_path, AGY_MODELS_OUTPUT) == {}
     assert models_check.agy_missing() is None

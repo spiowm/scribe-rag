@@ -28,6 +28,9 @@ def request(phone: str) -> LinkRequest:
 def test_phone_decides_who_it_is(recognised_by_nick):
     async def main():
         async with database() as sessions:
+            # З'єднання готові заздалегідь, інакше запити йшли б по черзі.
+            async with sessions() as one, sessions() as two:
+                await asyncio.gather(one.connection(), two.connection())
             if recognised_by_nick:
                 async with sessions() as db:
                     db.add(
