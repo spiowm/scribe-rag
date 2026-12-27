@@ -15,7 +15,11 @@ from src.embedding import VECTOR_SIZE
 from src.vectorstore import media_picker
 from src.vectorstore.memes import MemeRepository
 from src.vectorstore.sticker_ranking import StickerRanking
-from src.vectorstore.stickers import StickerIndex, load_sticker_index
+from src.vectorstore.stickers import (
+    GENERIC_SAMPLE,
+    StickerIndex,
+    load_sticker_index,
+)
 
 MODEL = "gemini-embedding-2"
 
@@ -386,9 +390,65 @@ def test_model_pool_finds_people_by_any_name_form(catalog):
     people = {r["file_unique_id"] for r in sections["Стікери зі згаданими людьми"]}
     topical = {r["file_unique_id"] for r in sections["Стікери за темою"]}
     assert {"0", "1"} <= people | topical
-    # Щойно показаний стікер у пул не потрапляє.
-    sections = dict(index.candidates("тестчук", vectors[0].tolist(), {"0"}))
-    assert all(r["file_unique_id"] != "0" for rows in sections.values() for r in rows)
+    # Щойно показаний стікер у пул не потрапляє, поки в однофамільців є інші.
+    assert "0" not in pool_ids(index, "тестчук", vectors[0], {"0"})
+
+
+def pool_ids(index, query, vector, recent):
+    sections = index.candidates(query, vector.tolist(), recent)
+    return {r["file_unique_id"] for _, rows in sections for r in rows}
+
+
+def test_only_sticker_of_named_person_may_repeat(catalog):
+    path, vectors = catalog
+    index = StickerIndex.load(path, MODEL, "demo_bot")
+    # Повне ім'я відсікає однофамілицю, у якої є ще не показаний стікер.
+    assert "0" in pool_ids(index, "хто такий Остап Тестчук", vectors[0], {"0"})
+    # Без згаданої людини повтору немає, навіть якщо стікер найближчий.
+    assert "0" not in pool_ids(index, "хто це", vectors[0], {"0"})
+
+
+def test_latin_name_on_sticker_matches_ukrainian_query():
+    rows = [
+        {
+            "file_unique_id": str(i),
+            "file_id": f"f{i}",
+            "standalone_score": 3,
+            "people": people,
+        }
+        for i, people in enumerate(
+            [["Antonia Testytska"], ["Тестюк Антон"], ["Тестюк Антон"]]
+        )
+    ]
+    vectors = np.eye(len(rows), VECTOR_SIZE, dtype=np.float32)
+    index = StickerIndex(rows, vectors, 1)
+    query = "Розкажи все про людину: Антонія Тестицька"
+    assert "0" in pool_ids(index, query, vectors[1], {"0"})
+
+
+def test_model_sees_a_random_part_of_generic_reactions():
+    rows = [
+        {
+            "file_unique_id": str(i),
+            "file_id": f"f{i}",
+            "standalone_score": 3,
+            "situations": ["слухаю"],
+            "text_in_image": f"напис {i}",
+        }
+        for i in range(60)
+    ]
+    # Загальні стоять на початку каталогу, за темою ближчі інші.
+    for row in rows[15:]:
+        row["situations"] = ["тема"]
+    vectors = np.eye(len(rows), VECTOR_SIZE, dtype=np.float32)
+    index = StickerIndex(rows, vectors, 1)
+    query = vectors[30:].sum(axis=0).tolist()
+    seen = set()
+    for _ in range(100):
+        generic = dict(index.candidates("питання", query, {"0"}))["Загальні реакції"]
+        assert len(generic) == GENERIC_SAMPLE
+        seen |= {r["file_unique_id"] for r in generic}
+    assert "0" not in seen and len(seen) == 14
 
 
 def test_model_choice_covers_memes_and_falls_back_to_formula(catalog, monkeypatch):

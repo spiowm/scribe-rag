@@ -3,6 +3,7 @@ import json
 import logging
 import random
 import re
+from collections import Counter
 from collections.abc import Awaitable, Callable, Collection
 from io import BytesIO
 from pathlib import Path
@@ -20,6 +21,7 @@ from src.vectorstore.sticker_ranking import (
     expand_query_tokens,
     normalize_text,
     swap_keyboard_layout,
+    to_phonetic,
 )
 
 logger = logging.getLogger(__name__)
@@ -39,6 +41,9 @@ POOL_LEXICAL = 8
 POOL_PER_PERSON = 4
 POOL_PEOPLE = 12
 POOL_GENERIC = 15
+# Скільки загальних реакцій бачить модель за раз. З повного набору вона майже
+# завжди бере ту саму («зараз все буде»), тож щоразу йде випадкова частина.
+GENERIC_SAMPLE = 5
 # Перша ситуація стікера, з якою він годиться як реакція на будь-яке питання.
 # Без «я подумаю», «ну хз»: так бот виглядав би таким, що не знає відповіді.
 GENERIC_SITUATIONS = (
@@ -59,6 +64,14 @@ GENERIC_SITUATIONS = (
     "дуже добре",
 )
 NAME_ENDING = re.compile(r"(ий|ій|ая|а|я|о|е|й|ь)$")
+LATIN = re.compile(r"[a-z]+")
+
+
+def name_stem(word: str) -> str:
+    """Основа слова імені; латиниця зводиться до фонетичного запису."""
+    if LATIN.fullmatch(word):
+        return to_phonetic(word).rstrip("aeiou")
+    return NAME_ENDING.sub("", word)
 
 
 def query_vector(values: list[float]) -> np.ndarray:
@@ -86,7 +99,7 @@ class StickerIndex:
         for idx in self._strict:
             for person in records[idx].get("people") or []:
                 for word in normalize_text(person).split():
-                    stem = NAME_ENDING.sub("", word)
+                    stem = name_stem(word)
                     if len(stem) >= 4:
                         group = self._people.setdefault(stem, {})
                         group.setdefault(person, []).append(int(idx))
@@ -253,10 +266,25 @@ class StickerIndex:
         fresh = [r for r in rows if r["file_unique_id"] not in recent]
         return random.choice(fresh or rows) if rows else None
 
+    def _mentioned(self, query: str) -> list[tuple[list[int], int]]:
+        """Стікери кожної згаданої людини й скільки слів її імені є в запиті."""
+        words = normalize_text(query).split()
+        forms = {*words, *map(to_phonetic, words)}
+        hits: Counter[str] = Counter()
+        stickers: dict[str, list[int]] = {}
+        for stem, persons in self._people.items():
+            if any(
+                form.startswith(stem) and len(form) - len(stem) <= 4 for form in forms
+            ):
+                for person, idxs in persons.items():
+                    hits[person] += 1
+                    stickers[person] = list(dict.fromkeys(idxs))
+        return [(idxs, hits[person]) for person, idxs in stickers.items()]
+
     def candidates(
         self, query: str, vector: list[float], recent: Collection[int | str]
     ) -> list[tuple[str, list[dict]]]:
-        """Розділи пулу для мовної моделі, без щойно показаних стікерів."""
+        """Розділи пулу для мовної моделі, здебільшого без щойно показаних стікерів."""
         ranking = self._ranking
         qv = query_vector(vector)
         cos = ranking.vectors @ qv
@@ -266,28 +294,39 @@ class StickerIndex:
             :POOL_LEXICAL
         ]
         taken = {int(i) for i in topical} | set(lexical)
-        words = normalize_text(query).split()
-        people: list[int] = []
-        for stem, persons in self._people.items():
-            if any(w.startswith(stem) and len(w) - len(stem) <= 4 for w in words):
-                for idxs in persons.values():
-                    rest = [i for i in dict.fromkeys(idxs) if i not in taken]
-                    people += sorted(rest, key=lambda i: -cos[i])[:POOL_PER_PERSON]
-        people = sorted(set(people), key=lambda i: -cos[i])[:POOL_PEOPLE]
+        mentioned = self._mentioned(query)
+        # Спершу найповніший збіг імені: тезки не мають витісняти саму людину.
+        people: dict[int, int] = {}
+        for idxs, hits in mentioned:
+            rest = [i for i in idxs if i not in taken]
+            for i in sorted(rest, key=lambda i: -cos[i])[:POOL_PER_PERSON]:
+                people[i] = max(hits, people.get(i, 0))
+        by_name = sorted(people, key=lambda i: (-people[i], -cos[i]))[:POOL_PEOPLE]
+
+        shown = {
+            i for i, r in enumerate(ranking.records) if r["file_unique_id"] in recent
+        }
+        # Коли всі стікери названої людини вже показано, повтор влучніший за
+        # чужий стікер. Найповніший збіг імені відсікає однофамільців.
+        best = max((hits for _, hits in mentioned), default=0)
+        named = {i for idxs, hits in mentioned if hits == best for i in idxs}
+        if named <= shown:
+            shown -= named
+        generic = [i for i in self._generic if i not in shown]
+        generic = random.sample(generic, min(GENERIC_SAMPLE, len(generic)))
 
         sections, used = [], set()
         for title, idxs in (
             ("Стікери за темою", [int(i) for i in topical] + lexical),
-            ("Стікери зі згаданими людьми", people),
-            ("Загальні реакції", self._generic),
+            ("Стікери зі згаданими людьми", by_name),
+            ("Загальні реакції", generic),
         ):
             rows = []
             for idx in idxs:
-                record = ranking.records[idx]
-                if idx in used or record["file_unique_id"] in recent:
+                if idx in used or idx in shown:
                     continue
                 used.add(idx)
-                rows.append(record)
+                rows.append(ranking.records[idx])
             sections.append((title, rows))
         return sections
 
