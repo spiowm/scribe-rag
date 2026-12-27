@@ -97,7 +97,7 @@ def render_run(run: dict | None) -> str:
         value = (args.get(key) if key else None) or " ".join(map(str, args.values()))
         mark = "↻" if "repeat_of" in call else ("⚠" if "error" in call else "")
         calls.append(f"{icon}{mark} {str(value or '')[:ARG_HEAD]}".strip())
-    line = " · ".join(calls) or "без інструментів"
+    line = " · ".join(calls).replace("\n", " ") or "без інструментів"
     if len(line) > CALLS_HEAD:
         line = line[:CALLS_HEAD] + "…"
     tail = f"{run.get('steps', 0)} кр., {run.get('seconds', 0):.0f} с"
@@ -178,7 +178,9 @@ def render(data: dict) -> str:
         lines += ["", "<b>Останні оцінки</b>"]
     for row in data["rated"]:
         mark = MARKS.get(row["rating"], "•")
-        question = html.escape((row["question"] or "—")[:QUESTION_HEAD])
+        question = html.escape(
+            (row["question"] or "—").replace("\n", " ")[:QUESTION_HEAD]
+        )
         body = row["answer"].replace("\n", " ")
         cut = "…" if len(body) > ANSWER_HEAD else ""
         answer = html.escape(body[:ANSWER_HEAD])

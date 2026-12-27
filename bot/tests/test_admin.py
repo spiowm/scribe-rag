@@ -43,6 +43,14 @@ def test_long_report_is_split_between_lines():
         assert part.count("<b>") == part.count("</b>")
 
 
+def test_tags_close_on_the_line_they_open():
+    run = {"calls": [{"tool": "find_person", "args": {"name": "Ада\nЛавлейс"}}]}
+    row = {"rating": 1, "question": "перший\nдругий", "answer": "а\nб", "run": run}
+    for line in render({**STATS, "rated": [row]}).split("\n"):
+        for tag in ("b", "i", "code"):
+            assert line.count(f"<{tag}>") == line.count(f"</{tag}>")
+
+
 def test_quota_without_number_and_error():
     unknown = {
         "groups": [
