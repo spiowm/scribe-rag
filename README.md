@@ -83,7 +83,7 @@ Search is checked separately from answers. Each regression question has a known 
 | Same questions for a member with 18 drives (35k chunks) | recall@25 53/57, hit@5 53/57, MRR 0.837 |
 | 183 known documents across 7 work drives | recall@25 167/183 with all drives, 172/183 with only their own drive |
 
-The answer model was last chosen on 12 questions, each run once through the full pipeline and read by hand. `gemini-helium-medium` took a median of 22.3 s per answer, against 27.6 s for `gemini-4-hydrogen-medium`, which it replaces. The low-effort variants needed 14–15 s but failed a question that requires counting members by position.
+Answer models change often, so `AGY_MODEL` is picked by running the same questions through the full pipeline and reading the answers. In December 2026, on 12 questions, medium-effort models took a median of 22–28 s per answer and low-effort ones 14–15 s, but the low-effort ones failed a question that requires counting members by position.
 
 The sets are small and were written by the author, and some questions reuse words from the documents, so absolute ranks are somewhat optimistic. The numbers are most useful for comparing changes against each other.
 
@@ -105,11 +105,11 @@ Fill in the following values in `.env`. The template provides a local `MCP_PUBLI
 
 | Service | Required values |
 | --- | --- |
-| Telegram | `BOT_TOKEN`, `ADMIN_TELEGRAM_ID` (your Telegram ID, opens `/admin` and receives failure alerts) |
+| Telegram | `BOT_TOKEN`; optionally `ADMIN_TELEGRAM_ID` (your Telegram ID, opens `/admin` and receives failure alerts) |
 | Internal API | `INTERNAL_API_TOKEN` (shared by the backend and bot) |
 | PostgreSQL | `POSTGRES_PASSWORD` |
 | Notion | `NOTION_TOKEN` |
-| Google Drive | `GOOGLE_DRIVE_CREDENTIALS_JSON` (base64-encoded service-account JSON; its project needs the Drive and Docs APIs enabled) |
+| Google Drive | `GOOGLE_DRIVE_CREDENTIALS_JSON` (base64-encoded service-account JSON; its project needs the Drive, Docs and Sheets APIs enabled) |
 | Gemini | `GEMINI_API_KEY` |
 | Answers through agy | `AGY_MODEL` (`agy models` lists them), or `LLM_PROVIDER=gemini` to answer with the Gemini API |
 | Member directory | `MONGO_URI` |

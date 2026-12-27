@@ -20,7 +20,7 @@ Keep the backend at one Uvicorn worker: the per-user request slots and the agy c
 
 Lists are comma-separated. The [environment template](../.env-example) and [backend settings](../backend/src/config.py) describe the rest. Compose passes only the variables it lists, so add any other one to the service that reads it.
 
-- Give the Google service account access to the drives and enable the Drive and Docs APIs in its project.
+- Give the Google service account access to the drives.
 - Give the MongoDB user read-only access.
 - Removing a drive from the configuration deletes its documents from the index at the next sync. To stop syncing it for a while, keep it in `GOOGLE_DRIVE_IDS` and add it to `GOOGLE_DRIVE_PAUSED_IDS`.
 
@@ -32,8 +32,6 @@ Lists are comma-separated. The [environment template](../.env-example) and [back
 4. After the deployment, check that the backend applied its migrations and that `/health` answers on the public domain. Then [sign in to agy](#sign-in-to-agy) and send the bot a question.
 
 A push to the watched branch deploys it. [Automatic deployments](https://coolify.io/docs/applications/deployments/automatic-deployments)
-
-Coolify gives every service all application variables. Compose therefore overrides the secrets that `bot` and `mcp` do not need with the word `unused`; an empty string would be replaced by the real value. Extend those lists when you add a secret.
 
 ## Telegram bot
 
@@ -67,7 +65,7 @@ uv run best-stickers add https://t.me/addstickers/PackName
 uv run best-stickers publish
 ```
 
-Set `STICKERS_INDEX_R2_KEY` to the object key in the R2 bucket, or `STICKERS_INDEX_PATH` to a local file. For every private reply, a Gemini API model picks a sticker or meme, which takes about 5k input tokens. To avoid that cost, pass an empty `STICKER_PICKER_MODEL` to the backend, and a formula picks instead.
+Set `STICKERS_INDEX_R2_KEY` to the object key in the R2 bucket, or `STICKERS_INDEX_PATH` to a local file. For every private reply, a Gemini API model and its backup pick a sticker or meme at the same time, so both are billed. To avoid that cost, pass an empty `STICKER_PICKER_MODEL` to the backend, and a formula picks instead.
 
 ## Mailing-list archive
 
@@ -93,7 +91,7 @@ The backend checks the mailbox every `MAIL_SYNC_MINUTES` (60 by default).
 
 ## Sign in to agy
 
-`AGY_MODEL` has no default; `agy models` lists the choices. The sign-in is stored in a keyring on the agy home volume and survives redeploys. Stop the backend first, because only one keyring daemon can use the volume. Open the URL that agy prints and paste the code back into the terminal.
+The sign-in is stored in a keyring on the agy home volume and survives redeploys. Stop the backend first, because only one keyring daemon can use the volume. Open the URL that agy prints and paste the code back into the terminal.
 
 With Compose, from the repository root:
 
